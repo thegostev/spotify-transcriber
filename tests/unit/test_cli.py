@@ -5,8 +5,6 @@ from __future__ import annotations
 from datetime import datetime
 from pathlib import Path
 
-import pytest
-
 from podscribe.analyzer import AnalyzerResult
 from podscribe.config import Config
 from podscribe.models import EpisodeRef, Segment, Transcript
@@ -663,7 +661,6 @@ def test_main_run_reports_the_failure_reason_and_note_path(tmp_path, capsys):
     assert [path.name for path in notes] == ["_Failed - MCP, CLIs and agents.md"]
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1146")
 def test_main_prune_audio_deletes_old_downloads(tmp_path, capsys):
     import os
     from datetime import timedelta
@@ -684,7 +681,6 @@ def test_main_prune_audio_deletes_old_downloads(tmp_path, capsys):
     assert not old.exists()
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1146")
 def test_main_prune_audio_dry_run_keeps_the_downloads(tmp_path, capsys):
     import os
     from datetime import timedelta

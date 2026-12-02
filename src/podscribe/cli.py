@@ -12,7 +12,7 @@ from pathlib import Path
 
 from podscribe.analyzer import Analyzer, build_analyzer
 from podscribe.config import Config, ConfigError, load_config
-from podscribe.download import download_audio
+from podscribe.download import AUDIO_DIRNAME, DEFAULT_KEEP_DAYS, download_audio, prune_audio
 from podscribe.episode_page import parse_episode_page
 from podscribe.failure import (
     Notifier,
@@ -202,7 +202,7 @@ def add_episode(
     if dry_run:
         return AddOutcome("planned", ref, feed_url=feed_url, episode_note=episode_path, analysis_note=analysis_path)
     try:
-        audio = download_audio(item, Path(config.paths["data_dir"]) / "audio", client)
+        audio = download_audio(item, Path(config.paths["data_dir"]) / AUDIO_DIRNAME, client)
     except OSError as exc:
         log_line(f"download failed for {ref.episode_title}: {exc}")
         return _record_failure(
@@ -304,6 +304,9 @@ def build_parser() -> argparse.ArgumentParser:
     add.add_argument("--config", default="config.yaml", help="path to config.yaml (default: ./config.yaml)")
     status = commands.add_parser("status", help="list queued, running and finished jobs")
     status.add_argument("--config", default="config.yaml", help="path to config.yaml (default: ./config.yaml)")
+    prune = commands.add_parser("prune-audio", help="delete cached audio older than the retention window")
+    prune.add_argument("--dry-run", action="store_true", help="list what would be deleted without deleting")
+    prune.add_argument("--config", default="config.yaml", help="path to config.yaml (default: ./config.yaml)")
     run = commands.add_parser("run", help="process queued links, one at a time")
     run.add_argument("--once", action="store_true", help="drain the queued jobs and exit")
     run.add_argument("--config", default="config.yaml", help="path to config.yaml (default: ./config.yaml)")
@@ -350,6 +353,8 @@ def main(
         return _add_command(args, config)
     if args.command == "status":
         return _status_command(config)
+    if args.command == "prune-audio":
+        return _prune_audio_command(args, config)
     if args.command == "run":
         return _run_command(args, config, client=client, analyzer=analyzer)
     if args.command == "install-service":
@@ -459,6 +464,19 @@ def _status_command(config: Config) -> int:
     owner = owner_job(owner_path(data_dir))
     for line in format_status(jobs, lock_held=superwhisper_lock_held, analyzing_job=owner):
         print(line)
+    return 0
+
+
+def _prune_audio_command(args: argparse.Namespace, config: Config) -> int:
+    """Delete or report cached audio older than the configured window."""
+    keep_days = float(config.intake.get("audio_keep_days", DEFAULT_KEEP_DAYS))
+    paths = prune_audio(
+        Path(config.paths["data_dir"]) / AUDIO_DIRNAME, keep_days=keep_days, dry_run=args.dry_run
+    )
+    for path in paths:
+        print(f"{'would prune' if args.dry_run else 'pruned'}: {path}")
+    if not paths:
+        print("nothing to prune")
     return 0
 
 
