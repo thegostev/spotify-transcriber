@@ -5,8 +5,6 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from pathlib import Path
 
-import pytest
-
 from podscribe.analyzer import AnalyzerResult
 from podscribe.models import EpisodeRef, Segment, Transcript
 
@@ -286,7 +284,6 @@ def test_run_jobs_requeues_a_stale_running_job_before_it_polls(config_factory):
     assert lines[1] == f"start {URL}"
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1146")
 def test_run_jobs_prunes_old_audio_at_startup(config_factory):
     import os
 
@@ -316,7 +313,6 @@ def test_run_jobs_prunes_old_audio_at_startup(config_factory):
     assert f"pruned {old}" in lines
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1146")
 def test_run_jobs_prunes_old_audio_after_each_job(config_factory):
     import os
 

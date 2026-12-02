@@ -11,6 +11,7 @@ from pathlib import Path
 from podscribe.analyzer import Analyzer
 from podscribe.cli import add_episode
 from podscribe.config import Config
+from podscribe.download import AUDIO_DIRNAME, DEFAULT_KEEP_DAYS, prune_audio
 from podscribe.http import HttpClientLike
 from podscribe.queue import DONE, FAILED, UNMATCHED, Job, Store, claim_next, finish, requeue_stale
 
@@ -64,6 +65,14 @@ def process_job(
     return finish(store, job, FAILED, reason=reason, now=now)
 
 
+def _prune_audio(config: Config, log: Log, now: datetime) -> None:
+    """Delete cached audio older than the configured window, logging each path."""
+    keep_days = float(config.intake.get("audio_keep_days", DEFAULT_KEEP_DAYS))
+    directory = Path(config.paths["data_dir"]) / AUDIO_DIRNAME
+    for path in prune_audio(directory, keep_days=keep_days, now=now):
+        log(f"pruned {path}")
+
+
 def run_jobs(
     config: Config, *, store: Store, client: HttpClientLike, analyzer: Analyzer, log: Log,
     once: bool = False, poll_seconds: float = POLL_SECONDS, now: Clock = datetime.now,
@@ -85,6 +94,7 @@ def run_jobs(
     """
     for stale in requeue_stale(store, now=now()):
         log(f"requeued {stale.episode_url} after a stale run")
+    _prune_audio(config, log, now())
     processed: list[Job] = []
     while True:
         job = claim_next(store, now=now())
@@ -94,3 +104,4 @@ def run_jobs(
             time.sleep(poll_seconds)
             continue
         processed.append(process_job(config, job, store=store, client=client, analyzer=analyzer, log=log, now=now()))
+        _prune_audio(config, log, now())

@@ -3,8 +3,6 @@ import os
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-import pytest
-
 AUDIO_URL = "https://traffic.megaphone.fm/SCIM7125421200.mp3?updated=1747806938"
 
 
@@ -126,7 +124,6 @@ def _age(path: Path, *, days: int, now: datetime) -> None:
     os.utime(path, (stamp, stamp))
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1146")
 def test_prune_audio_deletes_a_file_older_than_the_window(tmp_path):
     from podscribe.download import prune_audio
 
@@ -139,7 +136,6 @@ def test_prune_audio_deletes_a_file_older_than_the_window(tmp_path):
     assert not old.exists()
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1146")
 def test_prune_audio_keeps_a_recent_download(tmp_path):
     from podscribe.download import prune_audio
 
@@ -152,7 +148,6 @@ def test_prune_audio_keeps_a_recent_download(tmp_path):
     assert recent.exists()
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1146")
 def test_prune_audio_dry_run_reports_without_deleting(tmp_path):
     from podscribe.download import prune_audio
 
@@ -165,7 +160,6 @@ def test_prune_audio_dry_run_reports_without_deleting(tmp_path):
     assert old.exists()
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1146")
 def test_prune_audio_ignores_a_missing_directory(tmp_path):
     from podscribe.download import prune_audio
 
