@@ -433,13 +433,24 @@ def superwhisper_lock_held(path: Path | str = SUPERWHISPER_LOCK) -> bool:
     return False
 
 
+def _note_exists(path: str) -> bool:
+    """Return True when a recorded note path is still on disk."""
+    return Path(path).expanduser().exists()
+
+
 def format_status(
-    jobs: list[Job], *, lock_held: Callable[[], bool], analyzing_job: int | None = None
+    jobs: list[Job],
+    *,
+    lock_held: Callable[[], bool],
+    analyzing_job: int | None = None,
+    note_exists: Callable[[str], bool] | None = None,
 ) -> list[str]:
     """Render one status line per job, newest first, flagging a held lock.
 
     ``analyzing_job`` names the job podscribe's own worker has in the analyzer,
     so its lock reads as work rather than as waiting for the meetings daemon.
+    ``note_exists`` checks a recorded note path; when given, a done job whose
+    note is gone is marked so it can be requeued.
     """
     waiting = lock_held() if any(job.state == RUNNING for job in jobs) else False
     lines = []
@@ -452,6 +463,8 @@ def format_status(
                 line += "  analyzing" if analyzing_job == job.id else "  waiting for Superwhisper"
         elif job.state == DONE:
             line = f"done  {job.note_path or job.episode_url}"
+            if job.note_path and note_exists is not None and not note_exists(job.note_path):
+                line += "  (note missing)"
         else:
             line = f"{job.state}  {job.episode_url}  ({job.reason or 'no reason'})"
         lines.append(line)
@@ -463,7 +476,9 @@ def _status_command(config: Config) -> int:
     data_dir = config.paths["data_dir"]
     jobs = list_jobs(open_store(data_dir))
     owner = owner_job(owner_path(data_dir))
-    for line in format_status(jobs, lock_held=superwhisper_lock_held, analyzing_job=owner):
+    for line in format_status(
+        jobs, lock_held=superwhisper_lock_held, analyzing_job=owner, note_exists=_note_exists
+    ):
         print(line)
     return 0
 

@@ -6,8 +6,6 @@ import fcntl
 from datetime import datetime
 from pathlib import Path
 
-import pytest
-
 from podscribe.queue import Job
 
 URL = "https://open.spotify.com/episode/abc123"
@@ -113,7 +111,6 @@ def test_main_status_names_the_running_job_that_holds_the_lock(config_factory, c
     assert capsys.readouterr().out == f"running  {URL}  (started 12:05)  analyzing\n"
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1145")
 def test_format_status_marks_a_done_job_whose_note_is_missing():
     from podscribe.cli import format_status
 
@@ -124,7 +121,6 @@ def test_format_status_marks_a_done_job_whose_note_is_missing():
     ]
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1145")
 def test_format_status_leaves_a_done_job_alone_when_the_note_exists():
     from podscribe.cli import format_status
 
@@ -135,7 +131,6 @@ def test_format_status_leaves_a_done_job_alone_when_the_note_exists():
     ]
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1145")
 def test_main_status_flags_a_done_job_whose_note_is_missing(config_factory, capsys, monkeypatch):
     import podscribe.cli as cli
     from podscribe.queue import claim_next, enqueue, finish, open_store
