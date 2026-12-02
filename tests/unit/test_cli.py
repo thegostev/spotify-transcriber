@@ -661,3 +661,18 @@ def test_main_run_reports_the_failure_reason_and_note_path(tmp_path, capsys):
     assert [path.name for path in notes] == ["_Failed - MCP, CLIs and agents.md"]
 
 
+def test_main_remote_status_returns_one_when_the_far_side_fails(tmp_path, capsys, monkeypatch):
+    import podscribe.cli as cli
+    from podscribe.remote import RemoteError
+
+    def explode(remote, *, run):
+        raise RemoteError("boom")
+
+    monkeypatch.setattr(cli, "read_status", explode)
+
+    exit_code = cli.main(["remote", "status", "--config", str(_write_config(tmp_path))])
+
+    assert exit_code == 1
+    assert "boom" in capsys.readouterr().err
+
+
