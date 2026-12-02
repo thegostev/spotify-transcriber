@@ -5,8 +5,6 @@ from __future__ import annotations
 import os
 from datetime import datetime, timedelta
 
-import pytest
-
 NOW = datetime(2026, 12, 2, 12, 0, 0)
 
 
@@ -47,7 +45,6 @@ def test_read_heartbeat_returns_none_when_missing_or_unreadable(tmp_path):
     assert read_heartbeat(broken) is None
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1148")
 def test_heartbeat_state_is_fresh_inside_the_window(tmp_path):
     from podscribe.heartbeat import heartbeat_state, write_heartbeat
 
@@ -57,7 +54,6 @@ def test_heartbeat_state_is_fresh_inside_the_window(tmp_path):
     assert heartbeat_state(beat, now=later, stale_after=timedelta(minutes=5)) == "fresh"
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1148")
 def test_heartbeat_state_is_busy_inside_a_long_call(tmp_path):
     from podscribe.heartbeat import heartbeat_state, write_heartbeat
 
@@ -69,7 +65,6 @@ def test_heartbeat_state_is_busy_inside_a_long_call(tmp_path):
     assert heartbeat_state(beat, now=later, stale_after=timedelta(minutes=5)) == "busy"
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1148")
 def test_heartbeat_state_is_stale_past_the_call_deadline(tmp_path):
     from podscribe.heartbeat import heartbeat_state, write_heartbeat
 
@@ -81,7 +76,6 @@ def test_heartbeat_state_is_stale_past_the_call_deadline(tmp_path):
     assert heartbeat_state(beat, now=later, stale_after=timedelta(minutes=5)) == "stale"
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1148")
 def test_heartbeat_state_is_stale_when_the_time_is_unreadable():
     from podscribe.heartbeat import Heartbeat, heartbeat_state
 

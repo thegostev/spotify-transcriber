@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import os
 from dataclasses import asdict, dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 HEARTBEAT_FILENAME = "worker-heartbeat.json"
@@ -78,3 +78,34 @@ def read_heartbeat(path: Path) -> Heartbeat | None:
         )
     except (OSError, ValueError, KeyError, TypeError):
         return None
+
+
+def _parse(stamp: str | None) -> datetime | None:
+    """Return a stored timestamp, or None when absent or unreadable."""
+    try:
+        return datetime.fromisoformat(stamp) if stamp else None
+    except ValueError:
+        return None
+
+
+def heartbeat_state(beat: Heartbeat, *, now: datetime, stale_after: timedelta) -> str:
+    """Return fresh, busy or stale for ``beat`` at ``now``.
+
+    ``busy`` means the worker is inside a long call whose deadline has not
+    passed, so a legitimate analyzer wait does not read as a hang.
+    """
+    updated = _parse(beat.updated_at)
+    if updated is None:
+        return "stale"
+    if now <= updated + stale_after:
+        return "fresh"
+    deadline = _parse(beat.busy_until)
+    if deadline is not None and now <= deadline:
+        return "busy"
+    return "stale"
+
+
+def heartbeat_age(beat: Heartbeat, *, now: datetime) -> timedelta | None:
+    """Return how long ago the heartbeat was written, or None when unreadable."""
+    updated = _parse(beat.updated_at)
+    return now - updated if updated is not None else None
