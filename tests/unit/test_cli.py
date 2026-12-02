@@ -5,6 +5,8 @@ from __future__ import annotations
 from datetime import datetime
 from pathlib import Path
 
+import pytest
+
 from podscribe.analyzer import AnalyzerResult
 from podscribe.config import Config
 from podscribe.models import EpisodeRef, Segment, Transcript
@@ -659,5 +661,47 @@ def test_main_run_reports_the_failure_reason_and_note_path(tmp_path, capsys):
     assert "MCP, CLIs and agents" in output
     notes = sorted((tmp_path / "failures").glob("_Failed - *.md"))
     assert [path.name for path in notes] == ["_Failed - MCP, CLIs and agents.md"]
+
+
+@pytest.mark.xfail(strict=True, reason="LAG-1146")
+def test_main_prune_audio_deletes_old_downloads(tmp_path, capsys):
+    import os
+    from datetime import timedelta
+
+    from podscribe.cli import main
+
+    audio = tmp_path / "data" / "audio"
+    audio.mkdir(parents=True)
+    old = audio / "old.mp3"
+    old.write_bytes(b"a")
+    stamp = (datetime.now() - timedelta(days=8)).timestamp()
+    os.utime(old, (stamp, stamp))
+
+    exit_code = main(["prune-audio", "--config", str(_write_config(tmp_path))])
+
+    assert exit_code == 0
+    assert capsys.readouterr().out == f"pruned: {old}\n"
+    assert not old.exists()
+
+
+@pytest.mark.xfail(strict=True, reason="LAG-1146")
+def test_main_prune_audio_dry_run_keeps_the_downloads(tmp_path, capsys):
+    import os
+    from datetime import timedelta
+
+    from podscribe.cli import main
+
+    audio = tmp_path / "data" / "audio"
+    audio.mkdir(parents=True)
+    old = audio / "old.mp3"
+    old.write_bytes(b"a")
+    stamp = (datetime.now() - timedelta(days=8)).timestamp()
+    os.utime(old, (stamp, stamp))
+
+    exit_code = main(["prune-audio", "--dry-run", "--config", str(_write_config(tmp_path))])
+
+    assert exit_code == 0
+    assert capsys.readouterr().out == f"would prune: {old}\n"
+    assert old.exists()
 
 
