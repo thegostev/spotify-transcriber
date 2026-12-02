@@ -15,6 +15,9 @@ intake:
   audio_keep_days: 7                      # delete a downloaded episode after this many days
   user_agent: "podscribe/0.0 (personal podcast notes)"
 
+worker:
+  heartbeat_stale_minutes: 5              # alert when the worker has not polled for this long
+
 analyzer:                                  # one backend: audio -> transcript (+ optional analysis)
   backend: superwhisper                    # superwhisper | command | module
   superwhisper:                            # default on the Mac mini; calls SuperwhisperObsidianWF

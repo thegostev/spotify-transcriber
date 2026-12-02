@@ -7,7 +7,7 @@ import os
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from podscribe.analyzer import Analyzer, build_analyzer
@@ -23,6 +23,7 @@ from podscribe.failure import (
     write_failure_note,
 )
 from podscribe.feed import match_feed_item
+from podscribe.heartbeat import Heartbeat, heartbeat_age, heartbeat_path, heartbeat_state, read_heartbeat
 from podscribe.http import HttpClient, HttpClientLike
 from podscribe.itunes import find_feed
 from podscribe.models import EpisodeNote, EpisodeRef
@@ -35,6 +36,7 @@ from podscribe.remote import RemoteError, load_remote_config, read_status, remot
 SUPERWHISPER_LOCK = Path("~/.superwhisper.lock")
 STATUS_TIME_FORMAT = "%H:%M"
 TEMP_SUFFIX = ".tmp"
+DEFAULT_HEARTBEAT_STALE_MINUTES = 5
 
 
 @dataclass(frozen=True, slots=True)
@@ -412,6 +414,28 @@ def _clock(stamp: str | None) -> str:
         return "?"
 
 
+def _duration_text(age: timedelta) -> str:
+    """Return a compact duration such as ``12m`` or ``2h 05m``."""
+    seconds = max(0, int(age.total_seconds()))
+    hours, remainder = divmod(seconds, 3600)
+    minutes = remainder // 60
+    return f"{hours}h {minutes:02d}m" if hours else f"{minutes}m"
+
+
+def format_heartbeat(beat: Heartbeat | None, *, now: datetime, stale_after: timedelta) -> str | None:
+    """Render the worker's liveness line, or None when there is no heartbeat."""
+    if beat is None:
+        return None
+    age = heartbeat_age(beat, now=now)
+    age_text = _duration_text(age) if age is not None else "?"
+    state = heartbeat_state(beat, now=now, stale_after=stale_after)
+    if state == "stale":
+        return f"worker  STALE: last poll {_clock(beat.last_poll_at)} ({age_text} ago; queued jobs may not run)"
+    if state == "busy":
+        return f"worker  pid {beat.pid}, job {beat.job_id}, busy until {_clock(beat.busy_until)}"
+    return f"worker  pid {beat.pid}, last poll {_clock(beat.last_poll_at)} ({age_text} ago)"
+
+
 def superwhisper_lock_held(path: Path | str = SUPERWHISPER_LOCK) -> bool:
     """Return True when another process holds the shared Superwhisper lock.
 
@@ -477,7 +501,7 @@ def format_status(
 
 
 def _status_command(config: Config) -> int:
-    """Print the queue, newest first, flagging a running job and its lock."""
+    """Print the queue, newest first, then the worker's liveness."""
     data_dir = config.paths["data_dir"]
     jobs = list_jobs(open_store(data_dir))
     owner = owner_job(owner_path(data_dir))
@@ -485,6 +509,16 @@ def _status_command(config: Config) -> int:
         jobs, lock_held=superwhisper_lock_held, analyzing_job=owner, note_exists=_note_exists
     ):
         print(line)
+    minutes = float(config.worker.get("heartbeat_stale_minutes", DEFAULT_HEARTBEAT_STALE_MINUTES))
+    stale_after = timedelta(minutes=minutes)
+    now = datetime.now()
+    beat = read_heartbeat(heartbeat_path(data_dir))
+    line = format_heartbeat(beat, now=now, stale_after=stale_after)
+    if line is not None:
+        print(line)
+        stale = beat is not None and heartbeat_state(beat, now=now, stale_after=stale_after) == "stale"
+        if stale and config.notifications.get("macos"):
+            notify_macos("podscribe worker", "The worker heartbeat is stale; queued jobs may not run.")
     return 0
 
 

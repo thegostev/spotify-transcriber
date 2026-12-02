@@ -239,3 +239,19 @@ def test_load_config_exposes_the_analysis_name_rules(tmp_path):
     config = load_config(write_config(tmp_path, text))
 
     assert config.analysis["names"]["aliases"] == {"Grzemski": "Wyszynski"}
+
+
+def test_load_config_defaults_the_worker_section_to_empty(tmp_path):
+    from podscribe.config import load_config
+
+    assert load_config(write_config(tmp_path)).worker == {}
+
+
+def test_load_config_exposes_the_heartbeat_threshold(tmp_path):
+    from podscribe.config import load_config
+
+    text = BASE_CONFIG + "worker:\n  heartbeat_stale_minutes: 5\n"
+
+    config = load_config(write_config(tmp_path, text))
+
+    assert config.worker["heartbeat_stale_minutes"] == 5

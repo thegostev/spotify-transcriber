@@ -5,19 +5,22 @@ from __future__ import annotations
 import time
 import traceback
 from collections.abc import Callable
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from podscribe.analyzer import Analyzer
 from podscribe.cli import add_episode
 from podscribe.config import Config
 from podscribe.download import AUDIO_DIRNAME, DEFAULT_KEEP_DAYS, prune_audio
+from podscribe.heartbeat import heartbeat_path, write_heartbeat
 from podscribe.http import HttpClientLike
 from podscribe.queue import DONE, FAILED, UNMATCHED, Job, Store, claim_next, finish, requeue_stale
 
 POLL_SECONDS = 60.0
 LOG_TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
 TRACEBACK_TAIL_LINES = 5
+DEFAULT_ANALYZER_TIMEOUT = 3600
+BUSY_SLACK_SECONDS = 300
 
 Log = Callable[[str], None]
 Clock = Callable[[], datetime]
@@ -65,6 +68,14 @@ def process_job(
     return finish(store, job, FAILED, reason=reason, now=now)
 
 
+def _job_deadline(config: Config, now: datetime) -> datetime:
+    """Return when a running job is presumed hung, from the analyzer timeout."""
+    backend = config.analyzer.get("backend", "")
+    options = config.analyzer.get(backend, {})
+    timeout = options.get("timeout_seconds", DEFAULT_ANALYZER_TIMEOUT)
+    return now + timedelta(seconds=float(timeout) + BUSY_SLACK_SECONDS)
+
+
 def _prune_audio(config: Config, log: Log, now: datetime) -> None:
     """Delete cached audio older than the configured window, logging each path."""
     keep_days = float(config.intake.get("audio_keep_days", DEFAULT_KEEP_DAYS))
@@ -92,16 +103,21 @@ def run_jobs(
     Returns:
         The jobs processed in this call, in claim order.
     """
+    heartbeat = heartbeat_path(config.paths["data_dir"])
+    write_heartbeat(heartbeat, now=now())
     for stale in requeue_stale(store, now=now()):
         log(f"requeued {stale.episode_url} after a stale run")
     _prune_audio(config, log, now())
     processed: list[Job] = []
     while True:
+        write_heartbeat(heartbeat, now=now())
         job = claim_next(store, now=now())
         if job is None:
             if once:
                 return processed
             time.sleep(poll_seconds)
             continue
+        write_heartbeat(heartbeat, job_id=job.id, busy_until=_job_deadline(config, now()), now=now())
         processed.append(process_job(config, job, store=store, client=client, analyzer=analyzer, log=log, now=now()))
         _prune_audio(config, log, now())
+        write_heartbeat(heartbeat, now=now())
