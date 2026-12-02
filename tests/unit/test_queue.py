@@ -219,7 +219,6 @@ def test_requeue_stale_treats_a_missing_start_time_as_stale(config_factory):
     assert [job.state for job in requeued] == ["queued"]
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1145")
 def test_requeue_returns_a_done_job_to_the_queue(config_factory):
     from podscribe.queue import claim_next, enqueue, finish, open_store, requeue
 
@@ -238,7 +237,6 @@ def test_requeue_returns_a_done_job_to_the_queue(config_factory):
     assert claim_next(store).id == job.id
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1145")
 def test_requeue_finds_a_job_by_a_tracked_share_link(config_factory):
     from podscribe.queue import claim_next, enqueue, finish, open_store, requeue
 
@@ -252,7 +250,6 @@ def test_requeue_finds_a_job_by_a_tracked_share_link(config_factory):
     assert result.job.id == job.id
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1145")
 def test_requeue_refuses_a_running_job(config_factory):
     from podscribe.queue import claim_next, enqueue, open_store, requeue
 
@@ -264,7 +261,6 @@ def test_requeue_refuses_a_running_job(config_factory):
         requeue(store, str(job.id))
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1145")
 def test_requeue_reports_a_queued_job_without_changing_it(config_factory):
     from podscribe.queue import enqueue, list_jobs, open_store, requeue
 
@@ -279,7 +275,6 @@ def test_requeue_reports_a_queued_job_without_changing_it(config_factory):
     assert list_jobs(store)[0].state == "queued"
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1145")
 def test_requeue_raises_for_an_unknown_target(config_factory):
     from podscribe.queue import open_store, requeue
 
@@ -289,7 +284,6 @@ def test_requeue_raises_for_an_unknown_target(config_factory):
         requeue(store, "https://open.spotify.com/episode/missing")
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1145")
 def test_requeue_dry_run_does_not_change_the_job(config_factory):
     from podscribe.queue import claim_next, enqueue, finish, list_jobs, open_store, requeue
 
