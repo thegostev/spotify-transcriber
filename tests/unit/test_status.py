@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import fcntl
 from datetime import datetime
+from pathlib import Path
 
 from podscribe.queue import Job
 
@@ -108,6 +109,43 @@ def test_main_status_names_the_running_job_that_holds_the_lock(config_factory, c
 
     assert cli.main(["status"]) == 0
     assert capsys.readouterr().out == f"running  {URL}  (started 12:05)  analyzing\n"
+
+
+def test_format_status_marks_a_done_job_whose_note_is_missing():
+    from podscribe.cli import format_status
+
+    jobs = [Job(id=5, episode_url="done-url", state="done", note_path="/notes/gone.md")]
+
+    assert format_status(jobs, lock_held=lambda: False, note_exists=lambda path: False) == [
+        "done  /notes/gone.md  (note missing)"
+    ]
+
+
+def test_format_status_leaves_a_done_job_alone_when_the_note_exists():
+    from podscribe.cli import format_status
+
+    jobs = [Job(id=5, episode_url="done-url", state="done", note_path="/notes/episode.md")]
+
+    assert format_status(jobs, lock_held=lambda: False, note_exists=lambda path: True) == [
+        "done  /notes/episode.md"
+    ]
+
+
+def test_main_status_flags_a_done_job_whose_note_is_missing(config_factory, capsys, monkeypatch):
+    import podscribe.cli as cli
+    from podscribe.queue import claim_next, enqueue, finish, open_store
+
+    config = config_factory()
+    store = open_store(config.paths["data_dir"])
+    enqueue(store, URL, now=datetime(2026, 11, 20, 12, 1, 0))
+    missing = Path(config.paths["output_dir"]) / "gone.md"
+    finish(store, claim_next(store), "done", note_path=missing)
+
+    monkeypatch.setattr(cli, "load_config", lambda path: config)
+    monkeypatch.setattr(cli, "superwhisper_lock_held", lambda: False)
+
+    assert cli.main(["status"]) == 0
+    assert capsys.readouterr().out == f"done  {missing}  (note missing)\n"
 
 
 def test_main_status_still_waits_when_the_owner_file_is_stale(config_factory, capsys, monkeypatch):

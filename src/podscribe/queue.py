@@ -57,6 +57,14 @@ class EnqueueResult:
 
 
 @dataclass(frozen=True, slots=True)
+class RequeueResult:
+    """What requeueing one job did: a status and the job as stored."""
+
+    status: str
+    job: Job
+
+
+@dataclass(frozen=True, slots=True)
 class Store:
     """Location of the queue database; its parent is created on demand."""
 
@@ -118,6 +126,17 @@ def _find_job(connection: sqlite3.Connection, canonical: str) -> sqlite3.Row | N
             continue
         connection.execute("UPDATE jobs SET episode_url = ? WHERE id = ?", (canonical, candidate["id"]))
         return connection.execute("SELECT * FROM jobs WHERE id = ?", (candidate["id"],)).fetchone()
+    return None
+
+
+def _find_row(connection: sqlite3.Connection, target: str | int) -> sqlite3.Row | None:
+    """Return the job for an id or episode link, without changing it."""
+    if isinstance(target, int) or str(target).isdigit():
+        return connection.execute("SELECT * FROM jobs WHERE id = ?", (int(target),)).fetchone()
+    canonical = canonical_episode_url(str(target))
+    for candidate in connection.execute("SELECT * FROM jobs ORDER BY id"):
+        if canonical_episode_url(candidate["episode_url"]) == canonical:
+            return candidate
     return None
 
 
@@ -280,6 +299,64 @@ def requeue_stale(
             reclaimed.append(_job(connection.execute("SELECT * FROM jobs WHERE id = ?", (row["id"],)).fetchone()))
         connection.execute("COMMIT")
         return reclaimed
+    except BaseException:
+        connection.execute("ROLLBACK")
+        raise
+    finally:
+        connection.close()
+
+
+def _requeue_status(job: Job) -> str:
+    """Return what requeueing ``job`` does: requeued, already_queued or running."""
+    if job.state == RUNNING:
+        raise ValueError(f"cannot requeue a running job: id {job.id}")
+    if job.state == QUEUED:
+        return "already_queued"
+    return "requeued"
+
+
+def requeue(store: Store, target: str | int, *, dry_run: bool = False) -> RequeueResult:
+    """Return a finished job to the queue so the worker runs it again.
+
+    Args:
+        store: The queue database.
+        target: Job id or episode link; tracking parameters are ignored.
+        dry_run: Report what would happen without changing the row.
+
+    Returns:
+        ``requeued``, ``would_requeue`` or ``already_queued`` with the job.
+
+    Raises:
+        LookupError: No job matches ``target``.
+        ValueError: The job is running, so it cannot be requeued.
+    """
+    if dry_run and not Path(store.path).exists():
+        raise LookupError(f"no job for {target}")
+    connection = _connect(store)
+    try:
+        if dry_run:
+            row = _find_row(connection, target)
+            if row is None:
+                raise LookupError(f"no job for {target}")
+            job = _job(row)
+            status = _requeue_status(job)
+            return RequeueResult("would_requeue" if status == "requeued" else status, job)
+        connection.execute("BEGIN IMMEDIATE")
+        row = _find_row(connection, target)
+        if row is None:
+            raise LookupError(f"no job for {target}")
+        job = _job(row)
+        status = _requeue_status(job)
+        if status != "requeued":
+            connection.execute("COMMIT")
+            return RequeueResult(status, job)
+        connection.execute(
+            "UPDATE jobs SET state = ?, reason = NULL, started_at = NULL, finished_at = NULL WHERE id = ?",
+            (QUEUED, job.id),
+        )
+        requeued = _job(connection.execute("SELECT * FROM jobs WHERE id = ?", (job.id,)).fetchone())
+        connection.execute("COMMIT")
+        return RequeueResult("requeued", requeued)
     except BaseException:
         connection.execute("ROLLBACK")
         raise

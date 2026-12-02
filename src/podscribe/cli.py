@@ -29,7 +29,7 @@ from podscribe.models import EpisodeNote, EpisodeRef
 from podscribe.names import correct_analysis, derive_names
 from podscribe.note import NoteExistsError, note_names, render_analysis_note, render_episode_note
 from podscribe.owner import clear_owner, owner_job, owner_path, write_owner
-from podscribe.queue import DONE, QUEUED, RUNNING, Job, enqueue, list_jobs, open_store
+from podscribe.queue import DONE, QUEUED, RUNNING, Job, enqueue, list_jobs, open_store, requeue
 from podscribe.remote import RemoteError, load_remote_config, read_status, remote_line, run_subprocess, send_add
 
 SUPERWHISPER_LOCK = Path("~/.superwhisper.lock")
@@ -307,6 +307,10 @@ def build_parser() -> argparse.ArgumentParser:
     prune = commands.add_parser("prune-audio", help="delete cached audio older than the retention window")
     prune.add_argument("--dry-run", action="store_true", help="list what would be deleted without deleting")
     prune.add_argument("--config", default="config.yaml", help="path to config.yaml (default: ./config.yaml)")
+    requeue_command = commands.add_parser("requeue", help="return a finished job to the queue")
+    requeue_command.add_argument("target", help="episode link or job id")
+    requeue_command.add_argument("--dry-run", action="store_true", help="report what would be requeued without writing")
+    requeue_command.add_argument("--config", default="config.yaml", help="path to config.yaml (default: ./config.yaml)")
     run = commands.add_parser("run", help="process queued links, one at a time")
     run.add_argument("--once", action="store_true", help="drain the queued jobs and exit")
     run.add_argument("--config", default="config.yaml", help="path to config.yaml (default: ./config.yaml)")
@@ -355,6 +359,8 @@ def main(
         return _status_command(config)
     if args.command == "prune-audio":
         return _prune_audio_command(args, config)
+    if args.command == "requeue":
+        return _requeue_command(args, config)
     if args.command == "run":
         return _run_command(args, config, client=client, analyzer=analyzer)
     if args.command == "install-service":
@@ -432,13 +438,24 @@ def superwhisper_lock_held(path: Path | str = SUPERWHISPER_LOCK) -> bool:
     return False
 
 
+def _note_exists(path: str) -> bool:
+    """Return True when a recorded note path is still on disk."""
+    return Path(path).expanduser().exists()
+
+
 def format_status(
-    jobs: list[Job], *, lock_held: Callable[[], bool], analyzing_job: int | None = None
+    jobs: list[Job],
+    *,
+    lock_held: Callable[[], bool],
+    analyzing_job: int | None = None,
+    note_exists: Callable[[str], bool] | None = None,
 ) -> list[str]:
     """Render one status line per job, newest first, flagging a held lock.
 
     ``analyzing_job`` names the job podscribe's own worker has in the analyzer,
     so its lock reads as work rather than as waiting for the meetings daemon.
+    ``note_exists`` checks a recorded note path; when given, a done job whose
+    note is gone is marked so it can be requeued.
     """
     waiting = lock_held() if any(job.state == RUNNING for job in jobs) else False
     lines = []
@@ -451,6 +468,8 @@ def format_status(
                 line += "  analyzing" if analyzing_job == job.id else "  waiting for Superwhisper"
         elif job.state == DONE:
             line = f"done  {job.note_path or job.episode_url}"
+            if job.note_path and note_exists is not None and not note_exists(job.note_path):
+                line += "  (note missing)"
         else:
             line = f"{job.state}  {job.episode_url}  ({job.reason or 'no reason'})"
         lines.append(line)
@@ -462,7 +481,9 @@ def _status_command(config: Config) -> int:
     data_dir = config.paths["data_dir"]
     jobs = list_jobs(open_store(data_dir))
     owner = owner_job(owner_path(data_dir))
-    for line in format_status(jobs, lock_held=superwhisper_lock_held, analyzing_job=owner):
+    for line in format_status(
+        jobs, lock_held=superwhisper_lock_held, analyzing_job=owner, note_exists=_note_exists
+    ):
         print(line)
     return 0
 
@@ -477,6 +498,23 @@ def _prune_audio_command(args: argparse.Namespace, config: Config) -> int:
         print(f"{'would prune' if args.dry_run else 'pruned'}: {path}")
     if not paths:
         print("nothing to prune")
+    return 0
+
+
+def _requeue_command(args: argparse.Namespace, config: Config) -> int:
+    """Return one finished job to the queue and report the result."""
+    try:
+        result = requeue(open_store(config.paths["data_dir"]), args.target, dry_run=args.dry_run)
+    except (LookupError, ValueError) as exc:
+        print(f"podscribe: {exc}", file=sys.stderr)
+        return 1
+    job = result.job
+    if args.dry_run:
+        print(f"would requeue: {job.episode_url}")
+    elif result.status == "already_queued":
+        print(f"already queued: {job.episode_url}")
+    else:
+        print(f"requeued: {job.episode_url}")
     return 0
 
 
