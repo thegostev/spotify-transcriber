@@ -5,8 +5,6 @@ from __future__ import annotations
 import fcntl
 from datetime import datetime, timedelta
 
-import pytest
-
 from podscribe.queue import Job
 
 URL = "https://open.spotify.com/episode/abc123"
@@ -112,7 +110,6 @@ def test_main_status_names_the_running_job_that_holds_the_lock(config_factory, c
     assert capsys.readouterr().out == f"running  {URL}  (started 12:05)  analyzing\n"
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1148")
 def test_format_heartbeat_renders_a_fresh_worker():
     from podscribe.cli import format_heartbeat
     from podscribe.heartbeat import Heartbeat
@@ -124,7 +121,6 @@ def test_format_heartbeat_renders_a_fresh_worker():
     )
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1148")
 def test_format_heartbeat_flags_a_stale_worker():
     from podscribe.cli import format_heartbeat
     from podscribe.heartbeat import Heartbeat
@@ -136,7 +132,6 @@ def test_format_heartbeat_flags_a_stale_worker():
     )
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1148")
 def test_format_heartbeat_does_not_call_a_long_run_stale():
     from podscribe.cli import format_heartbeat
     from podscribe.heartbeat import Heartbeat
@@ -154,14 +149,12 @@ def test_format_heartbeat_does_not_call_a_long_run_stale():
     )
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1148")
 def test_format_heartbeat_returns_none_without_a_heartbeat():
     from podscribe.cli import format_heartbeat
 
     assert format_heartbeat(None, now=datetime(2026, 12, 2, 12, 0, 0), stale_after=timedelta(minutes=5)) is None
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1148")
 def test_main_status_prints_the_worker_line(config_factory, capsys, monkeypatch):
     import podscribe.cli as cli
     from podscribe.heartbeat import Heartbeat

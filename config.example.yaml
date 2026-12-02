@@ -14,6 +14,9 @@ intake:
   match_window_days: 2                     # publish-date tolerance for a feed match
   user_agent: "podscribe/0.0 (personal podcast notes)"
 
+worker:
+  heartbeat_stale_minutes: 5              # alert when the worker has not polled for this long
+
 analyzer:                                  # one backend: audio -> transcript (+ optional analysis)
   backend: superwhisper                    # superwhisper | command | module
   superwhisper:                            # default on the Mac mini; calls SuperwhisperObsidianWF

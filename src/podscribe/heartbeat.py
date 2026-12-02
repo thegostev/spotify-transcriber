@@ -91,17 +91,17 @@ def _parse(stamp: str | None) -> datetime | None:
 def heartbeat_state(beat: Heartbeat, *, now: datetime, stale_after: timedelta) -> str:
     """Return fresh, busy or stale for ``beat`` at ``now``.
 
-    ``busy`` means the worker is inside a long call whose deadline has not
+    ``busy`` means a job is running inside a long call whose deadline has not
     passed, so a legitimate analyzer wait does not read as a hang.
     """
+    deadline = _parse(beat.busy_until)
+    if beat.job_id is not None and deadline is not None and now <= deadline:
+        return "busy"
     updated = _parse(beat.updated_at)
     if updated is None:
         return "stale"
     if now <= updated + stale_after:
         return "fresh"
-    deadline = _parse(beat.busy_until)
-    if deadline is not None and now <= deadline:
-        return "busy"
     return "stale"
 
 
