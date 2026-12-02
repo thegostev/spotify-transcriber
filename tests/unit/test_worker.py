@@ -5,6 +5,8 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from pathlib import Path
 
+import pytest
+
 from podscribe.analyzer import AnalyzerResult
 from podscribe.models import EpisodeRef, Segment, Transcript
 
@@ -282,3 +284,70 @@ def test_run_jobs_requeues_a_stale_running_job_before_it_polls(config_factory):
     assert job.state == "done"
     assert lines[0] == f"requeued {URL} after a stale run"
     assert lines[1] == f"start {URL}"
+
+
+@pytest.mark.xfail(strict=True, reason="LAG-1146")
+def test_run_jobs_prunes_old_audio_at_startup(config_factory):
+    import os
+
+    from podscribe.download import AUDIO_DIRNAME
+    from podscribe.worker import run_jobs
+
+    config = config_factory()
+    audio = Path(config.paths["data_dir"]) / AUDIO_DIRNAME
+    audio.mkdir(parents=True)
+    old = audio / "old.mp3"
+    old.write_bytes(b"a")
+    stamp = (FIXED_NOW - timedelta(days=8)).timestamp()
+    os.utime(old, (stamp, stamp))
+    lines: list[str] = []
+
+    run_jobs(
+        config,
+        store=store_for(config),
+        client=FakeClient(),
+        analyzer=FakeAnalyzer(),
+        log=lines.append,
+        once=True,
+        now=lambda: FIXED_NOW,
+    )
+
+    assert not old.exists()
+    assert f"pruned {old}" in lines
+
+
+@pytest.mark.xfail(strict=True, reason="LAG-1146")
+def test_run_jobs_prunes_old_audio_after_each_job(config_factory):
+    import os
+
+    from podscribe.download import AUDIO_DIRNAME
+    from podscribe.queue import enqueue
+    from podscribe.worker import run_jobs
+
+    config = config_factory()
+    stale = Path(config.paths["data_dir"]) / AUDIO_DIRNAME / "stale.mp3"
+    stale.parent.mkdir(parents=True)
+
+    class StaleClient(FakeClient):
+        def download(self, url, destination):
+            stale.write_bytes(b"old")
+            stamp = (FIXED_NOW - timedelta(days=8)).timestamp()
+            os.utime(stale, (stamp, stamp))
+            return super().download(url, destination)
+
+    store = store_for(config)
+    enqueue(store, URL)
+    lines: list[str] = []
+
+    run_jobs(
+        config,
+        store=store,
+        client=StaleClient(),
+        analyzer=FakeAnalyzer(),
+        log=lines.append,
+        once=True,
+        now=lambda: FIXED_NOW,
+    )
+
+    assert not stale.exists()
+    assert f"pruned {stale}" in lines

@@ -1,6 +1,9 @@
 import hashlib
-from datetime import date
+import os
+from datetime import date, datetime, timedelta
 from pathlib import Path
+
+import pytest
 
 AUDIO_URL = "https://traffic.megaphone.fm/SCIM7125421200.mp3?updated=1747806938"
 
@@ -115,3 +118,55 @@ def test_download_audio_overwrites_when_asked(tmp_path):
     assert download_audio(_item(AUDIO_URL), tmp_path, client, overwrite=True) == existing
     assert existing.read_bytes() == b"new"
     assert len(client.calls) == 1
+
+
+def _age(path: Path, *, days: int, now: datetime) -> None:
+    """Set a file's modification time ``days`` before ``now``."""
+    stamp = (now - timedelta(days=days)).timestamp()
+    os.utime(path, (stamp, stamp))
+
+
+@pytest.mark.xfail(strict=True, reason="LAG-1146")
+def test_prune_audio_deletes_a_file_older_than_the_window(tmp_path):
+    from podscribe.download import prune_audio
+
+    now = datetime(2026, 12, 2, 12, 0, 0)
+    old = tmp_path / "old.mp3"
+    old.write_bytes(b"a")
+    _age(old, days=8, now=now)
+
+    assert prune_audio(tmp_path, keep_days=7, now=now) == [old]
+    assert not old.exists()
+
+
+@pytest.mark.xfail(strict=True, reason="LAG-1146")
+def test_prune_audio_keeps_a_recent_download(tmp_path):
+    from podscribe.download import prune_audio
+
+    now = datetime(2026, 12, 2, 12, 0, 0)
+    recent = tmp_path / "recent.mp3"
+    recent.write_bytes(b"a")
+    _age(recent, days=1, now=now)
+
+    assert prune_audio(tmp_path, keep_days=7, now=now) == []
+    assert recent.exists()
+
+
+@pytest.mark.xfail(strict=True, reason="LAG-1146")
+def test_prune_audio_dry_run_reports_without_deleting(tmp_path):
+    from podscribe.download import prune_audio
+
+    now = datetime(2026, 12, 2, 12, 0, 0)
+    old = tmp_path / "old.mp3"
+    old.write_bytes(b"a")
+    _age(old, days=8, now=now)
+
+    assert prune_audio(tmp_path, keep_days=7, now=now, dry_run=True) == [old]
+    assert old.exists()
+
+
+@pytest.mark.xfail(strict=True, reason="LAG-1146")
+def test_prune_audio_ignores_a_missing_directory(tmp_path):
+    from podscribe.download import prune_audio
+
+    assert prune_audio(tmp_path / "missing", keep_days=7) == []
