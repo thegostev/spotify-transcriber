@@ -10,7 +10,6 @@ import pytest
 NOW = datetime(2026, 12, 2, 12, 0, 0)
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1148")
 def test_write_heartbeat_records_the_worker_and_its_times(tmp_path):
     from podscribe.heartbeat import heartbeat_path, read_heartbeat, write_heartbeat
 
@@ -26,7 +25,6 @@ def test_write_heartbeat_records_the_worker_and_its_times(tmp_path):
     assert read_heartbeat(path) == written
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1148")
 def test_write_heartbeat_records_a_job_and_its_deadline(tmp_path):
     from podscribe.heartbeat import heartbeat_path, read_heartbeat, write_heartbeat
 
@@ -39,7 +37,6 @@ def test_write_heartbeat_records_a_job_and_its_deadline(tmp_path):
     assert beat.busy_until == "2026-12-02T12:30:00"
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1148")
 def test_read_heartbeat_returns_none_when_missing_or_unreadable(tmp_path):
     from podscribe.heartbeat import read_heartbeat
 
