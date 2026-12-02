@@ -5,6 +5,8 @@ from __future__ import annotations
 from datetime import datetime
 from pathlib import Path
 
+import pytest
+
 from podscribe.analyzer import AnalyzerResult
 from podscribe.config import Config
 from podscribe.models import EpisodeRef, Segment, Transcript
@@ -659,5 +661,47 @@ def test_main_run_reports_the_failure_reason_and_note_path(tmp_path, capsys):
     assert "MCP, CLIs and agents" in output
     notes = sorted((tmp_path / "failures").glob("_Failed - *.md"))
     assert [path.name for path in notes] == ["_Failed - MCP, CLIs and agents.md"]
+
+
+@pytest.mark.xfail(strict=True, reason="LAG-1145")
+def test_main_requeue_returns_a_done_job_to_the_queue(tmp_path, capsys):
+    from podscribe.cli import main
+    from podscribe.queue import claim_next, enqueue, finish, list_jobs, open_store
+
+    store = open_store(str(tmp_path / "data"))
+    enqueue(store, "https://open.spotify.com/episode/abc123")
+    job = finish(store, claim_next(store), "done", note_path=tmp_path / "out" / "episode.md")
+
+    exit_code = main(["requeue", str(job.id), "--config", str(_write_config(tmp_path))])
+
+    assert exit_code == 0
+    assert capsys.readouterr().out == "requeued: https://open.spotify.com/episode/abc123\n"
+    assert list_jobs(store)[0].state == "queued"
+
+
+@pytest.mark.xfail(strict=True, reason="LAG-1145")
+def test_main_requeue_dry_run_leaves_the_job_done(tmp_path, capsys):
+    from podscribe.cli import main
+    from podscribe.queue import claim_next, enqueue, finish, list_jobs, open_store
+
+    store = open_store(str(tmp_path / "data"))
+    enqueue(store, "https://open.spotify.com/episode/abc123")
+    job = finish(store, claim_next(store), "done", note_path=tmp_path / "out" / "episode.md")
+
+    exit_code = main(["requeue", str(job.id), "--dry-run", "--config", str(_write_config(tmp_path))])
+
+    assert exit_code == 0
+    assert capsys.readouterr().out == "would requeue: https://open.spotify.com/episode/abc123\n"
+    assert list_jobs(store)[0].state == "done"
+
+
+@pytest.mark.xfail(strict=True, reason="LAG-1145")
+def test_main_requeue_reports_an_unknown_job(tmp_path, capsys):
+    from podscribe.cli import main
+
+    exit_code = main(["requeue", "999", "--config", str(_write_config(tmp_path))])
+
+    assert exit_code == 1
+    assert "no job for 999" in capsys.readouterr().err
 
 
