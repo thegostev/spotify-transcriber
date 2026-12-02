@@ -5,6 +5,8 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from pathlib import Path
 
+import pytest
+
 from podscribe.analyzer import AnalyzerResult
 from podscribe.models import EpisodeRef, Segment, Transcript
 
@@ -282,3 +284,64 @@ def test_run_jobs_requeues_a_stale_running_job_before_it_polls(config_factory):
     assert job.state == "done"
     assert lines[0] == f"requeued {URL} after a stale run"
     assert lines[1] == f"start {URL}"
+
+
+@pytest.mark.xfail(strict=True, reason="LAG-1148")
+def test_run_jobs_writes_a_heartbeat_while_idle(config_factory):
+    from podscribe.heartbeat import heartbeat_path, read_heartbeat
+    from podscribe.worker import run_jobs
+
+    config = config_factory()
+
+    run_jobs(
+        config,
+        store=store_for(config),
+        client=FakeClient(),
+        analyzer=FakeAnalyzer(),
+        log=lambda line: None,
+        once=True,
+        now=lambda: FIXED_NOW,
+    )
+
+    beat = read_heartbeat(heartbeat_path(config.paths["data_dir"]))
+    assert beat is not None
+    assert beat.job_id is None
+    assert beat.updated_at == "2026-11-20T12:00:00"
+
+
+@pytest.mark.xfail(strict=True, reason="LAG-1148")
+def test_run_jobs_marks_the_job_and_a_deadline_while_it_runs(config_factory):
+    from podscribe.heartbeat import heartbeat_path, read_heartbeat
+    from podscribe.queue import enqueue, list_jobs
+    from podscribe.worker import run_jobs
+
+    config = config_factory()
+    store = store_for(config)
+    enqueue(store, URL)
+    path = heartbeat_path(config.paths["data_dir"])
+
+    class ReadingAnalyzer(FakeAnalyzer):
+        def __init__(self):
+            self.seen = None
+
+        def analyze(self, audio, ref):
+            self.seen = read_heartbeat(path)
+            return super().analyze(audio, ref)
+
+    analyzer = ReadingAnalyzer()
+
+    run_jobs(
+        config,
+        store=store,
+        client=FakeClient(),
+        analyzer=analyzer,
+        log=lambda line: None,
+        once=True,
+        now=lambda: FIXED_NOW,
+    )
+
+    job = list_jobs(store)[0]
+    assert analyzer.seen is not None
+    assert analyzer.seen.job_id == job.id
+    assert analyzer.seen.busy_until is not None
+    assert read_heartbeat(path).job_id is None
