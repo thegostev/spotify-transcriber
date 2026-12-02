@@ -6,8 +6,6 @@ import dataclasses
 import fcntl
 from datetime import datetime, timedelta
 
-import pytest
-
 from podscribe.queue import Job
 
 URL = "https://open.spotify.com/episode/abc123"
@@ -179,7 +177,6 @@ def test_main_status_prints_the_worker_line(config_factory, capsys, monkeypatch)
     assert capsys.readouterr().out == "worker  pid 42, last poll 12:00 (1m ago)\n"
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1148")
 def test_main_status_notifies_when_the_heartbeat_is_stale(config_factory, capsys, monkeypatch):
     import podscribe.cli as cli
     from podscribe.heartbeat import Heartbeat

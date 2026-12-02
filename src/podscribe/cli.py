@@ -484,10 +484,15 @@ def _status_command(config: Config) -> int:
     for line in format_status(jobs, lock_held=superwhisper_lock_held, analyzing_job=owner):
         print(line)
     minutes = float(config.worker.get("heartbeat_stale_minutes", DEFAULT_HEARTBEAT_STALE_MINUTES))
+    stale_after = timedelta(minutes=minutes)
+    now = datetime.now()
     beat = read_heartbeat(heartbeat_path(data_dir))
-    line = format_heartbeat(beat, now=datetime.now(), stale_after=timedelta(minutes=minutes))
+    line = format_heartbeat(beat, now=now, stale_after=stale_after)
     if line is not None:
         print(line)
+        stale = beat is not None and heartbeat_state(beat, now=now, stale_after=stale_after) == "stale"
+        if stale and config.notifications.get("macos"):
+            notify_macos("podscribe worker", "The worker heartbeat is stale; queued jobs may not run.")
     return 0
 
 
