@@ -5,8 +5,6 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from pathlib import Path
 
-import pytest
-
 from podscribe.analyzer import AnalyzerResult
 from podscribe.models import EpisodeRef, Segment, Transcript
 
@@ -286,7 +284,6 @@ def test_run_jobs_requeues_a_stale_running_job_before_it_polls(config_factory):
     assert lines[1] == f"start {URL}"
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1148")
 def test_run_jobs_writes_a_heartbeat_while_idle(config_factory):
     from podscribe.heartbeat import heartbeat_path, read_heartbeat
     from podscribe.worker import run_jobs
@@ -309,7 +306,6 @@ def test_run_jobs_writes_a_heartbeat_while_idle(config_factory):
     assert beat.updated_at == "2026-11-20T12:00:00"
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1148")
 def test_run_jobs_marks_the_job_and_a_deadline_while_it_runs(config_factory):
     from podscribe.heartbeat import heartbeat_path, read_heartbeat
     from podscribe.queue import enqueue, list_jobs
