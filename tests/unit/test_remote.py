@@ -222,7 +222,6 @@ def test_rex_status_gives_up_after_the_timeout(monkeypatch):
         read_status(rex_remote(), run=runner, token="test")
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1147")
 def test_rex_status_raises_when_the_far_side_failed(monkeypatch):
     from podscribe import remote as remote_module
     from podscribe.remote import RemoteError, read_status
@@ -238,7 +237,6 @@ def test_rex_status_raises_when_the_far_side_failed(monkeypatch):
         read_status(rex_remote(), run=runner, token="test")
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1147")
 def test_ssh_status_raises_when_the_far_side_failed():
     from podscribe.remote import RemoteError, read_status
 

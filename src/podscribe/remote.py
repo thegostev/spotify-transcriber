@@ -19,6 +19,7 @@ DEFAULT_TRANSPORT = "rex"
 DEFAULT_COMMAND = "python -m podscribe"
 STATUS_BEGIN = "__podscribe_status_begin_"
 STATUS_END = "__podscribe_status_end_"
+STATUS_EXIT = "__podscribe_status_exit_"
 REX_MISSING_TARGET = 3
 STATUS_TIMEOUT_SECONDS = 30.0
 POLL_SECONDS = 0.2
@@ -163,13 +164,38 @@ def send_add(remote: RemoteConfig, url: str, **options) -> None:
     TRANSPORT_CALLS[remote.transport](remote, remote_line(remote, "add", url), wait=False, **options)
 
 
+def _split_exit(output: str, marker: str) -> tuple[int, str]:
+    """Return the far side's exit code and the output without its marker line."""
+    code = 0
+    kept = []
+    for line in output.splitlines():
+        if line.startswith(marker):
+            try:
+                code = int(line[len(marker) :].strip())
+            except ValueError:
+                code = 1
+        else:
+            kept.append(line)
+    return code, "\n".join(kept)
+
+
 def read_status(remote: RemoteConfig, *, token: str | None = None, **options) -> str:
     """Forward ``status`` and return the output between this call's markers.
 
     A fresh token keeps an older status, still visible in the terminal
-    scrollback, from being mistaken for this call's answer.
+    scrollback, from being mistaken for this call's answer. The far side's
+    exit code travels inside the markers, so a failed status is not printed as
+    if it were the queue.
+
+    Raises:
+        RemoteError: The far side failed, or printed no status in time.
     """
     token = token or secrets.token_hex(8)
     begin, end = f"{STATUS_BEGIN}{token}__", f"{STATUS_END}{token}__"
-    line = f"echo {begin}; {remote_line(remote, 'status')}; echo {end}"
-    return TRANSPORT_CALLS[remote.transport](remote, line, wait=True, begin=begin, end=end, **options)
+    exit_marker = f"{STATUS_EXIT}{token}__"
+    line = f"echo {begin}; ( {remote_line(remote, 'status')} ) 2>&1; echo {exit_marker}$?; echo {end}"
+    output = TRANSPORT_CALLS[remote.transport](remote, line, wait=True, begin=begin, end=end, **options)
+    code, text = _split_exit(output, exit_marker)
+    if code != 0:
+        raise RemoteError(f"remote status failed (exit {code}): {text.strip() or 'no output'}")
+    return text
