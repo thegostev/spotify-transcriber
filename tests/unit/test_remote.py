@@ -141,12 +141,15 @@ def rex_remote(**overrides):
     return RemoteConfig(**values)
 
 
-def status_screen(*lines: str, token: str = "test") -> str:
+def status_screen(*lines: str, token: str = "test", exit_code: int | None = None) -> str:
     from podscribe.remote import STATUS_BEGIN, STATUS_END
 
     begin, end = f"{STATUS_BEGIN}{token}__", f"{STATUS_END}{token}__"
     echoed = f"harald@mini bootstrap % echo {begin}; python -m podscribe status; echo {end}"
-    return "\n".join([echoed, begin, *lines, end, "harald@mini bootstrap %"]) + "\n"
+    body = list(lines)
+    if exit_code is not None:
+        body.append(f"__podscribe_status_exit_{token}__{exit_code}")
+    return "\n".join([echoed, begin, *body, end, "harald@mini bootstrap %"]) + "\n"
 
 
 def test_rex_send_types_the_line_and_submits_it():
@@ -217,6 +220,30 @@ def test_rex_status_gives_up_after_the_timeout(monkeypatch):
     runner = FakeRunner(completed([], 0))
     with pytest.raises(RemoteError, match="podscribe"):
         read_status(rex_remote(), run=runner, token="test")
+
+
+def test_rex_status_raises_when_the_far_side_failed(monkeypatch):
+    from podscribe import remote as remote_module
+    from podscribe.remote import RemoteError, read_status
+
+    runner = FakeRunner(
+        completed([], 0),
+        completed([], 0, stdout=status_screen("podscribe: config missing", exit_code=2)),
+    )
+    monkeypatch.setattr(remote_module.time, "monotonic", FakeClock())
+    monkeypatch.setattr(remote_module.time, "sleep", lambda seconds: None)
+
+    with pytest.raises(RemoteError, match="exit 2"):
+        read_status(rex_remote(), run=runner, token="test")
+
+
+def test_ssh_status_raises_when_the_far_side_failed():
+    from podscribe.remote import RemoteError, read_status
+
+    runner = FakeRunner(completed([], 0, stdout=status_screen("boom", exit_code=1)))
+
+    with pytest.raises(RemoteError, match="exit 1"):
+        read_status(rex_remote(transport="ssh"), run=runner, token="test")
 
 
 def test_ssh_status_returns_the_text_between_the_markers():
