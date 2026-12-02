@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import dataclasses
 import fcntl
 from datetime import datetime, timedelta
+
+import pytest
 
 from podscribe.queue import Job
 
@@ -174,6 +177,56 @@ def test_main_status_prints_the_worker_line(config_factory, capsys, monkeypatch)
 
     assert cli.main(["status"]) == 0
     assert capsys.readouterr().out == "worker  pid 42, last poll 12:00 (1m ago)\n"
+
+
+@pytest.mark.xfail(strict=True, reason="LAG-1148")
+def test_main_status_notifies_when_the_heartbeat_is_stale(config_factory, capsys, monkeypatch):
+    import podscribe.cli as cli
+    from podscribe.heartbeat import Heartbeat
+
+    config = dataclasses.replace(config_factory(), notifications={"macos": True})
+    beat = Heartbeat(pid=42, updated_at="2026-12-02T11:50:00", last_poll_at="2026-12-02T11:50:00")
+    calls: list[tuple[str, str]] = []
+
+    class FrozenDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 2, 12, 0, 0)
+
+    monkeypatch.setattr(cli, "load_config", lambda path: config)
+    monkeypatch.setattr(cli, "superwhisper_lock_held", lambda: False)
+    monkeypatch.setattr(cli, "read_heartbeat", lambda path: beat)
+    monkeypatch.setattr(cli, "datetime", FrozenDateTime)
+    monkeypatch.setattr(cli, "notify_macos", lambda title, message: calls.append((title, message)))
+
+    assert cli.main(["status"]) == 0
+
+    assert len(calls) == 1
+    assert "stale" in calls[0][1].lower()
+
+
+def test_main_status_does_not_notify_for_a_fresh_worker(config_factory, capsys, monkeypatch):
+    import podscribe.cli as cli
+    from podscribe.heartbeat import Heartbeat
+
+    config = dataclasses.replace(config_factory(), notifications={"macos": True})
+    beat = Heartbeat(pid=42, updated_at="2026-12-02T12:00:00", last_poll_at="2026-12-02T12:00:00")
+    calls: list[tuple[str, str]] = []
+
+    class FrozenDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 2, 12, 1, 0)
+
+    monkeypatch.setattr(cli, "load_config", lambda path: config)
+    monkeypatch.setattr(cli, "superwhisper_lock_held", lambda: False)
+    monkeypatch.setattr(cli, "read_heartbeat", lambda path: beat)
+    monkeypatch.setattr(cli, "datetime", FrozenDateTime)
+    monkeypatch.setattr(cli, "notify_macos", lambda title, message: calls.append((title, message)))
+
+    assert cli.main(["status"]) == 0
+
+    assert calls == []
 
 
 def test_main_status_still_waits_when_the_owner_file_is_stale(config_factory, capsys, monkeypatch):
