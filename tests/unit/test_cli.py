@@ -675,4 +675,43 @@ def test_main_remote_status_returns_one_when_the_far_side_fails(tmp_path, capsys
     assert exit_code == 1
     assert "boom" in capsys.readouterr().err
 
+def test_main_prune_audio_deletes_old_downloads(tmp_path, capsys):
+    import os
+    from datetime import timedelta
+
+    from podscribe.cli import main
+
+    audio = tmp_path / "data" / "audio"
+    audio.mkdir(parents=True)
+    old = audio / "old.mp3"
+    old.write_bytes(b"a")
+    stamp = (datetime.now() - timedelta(days=8)).timestamp()
+    os.utime(old, (stamp, stamp))
+
+    exit_code = main(["prune-audio", "--config", str(_write_config(tmp_path))])
+
+    assert exit_code == 0
+    assert capsys.readouterr().out == f"pruned: {old}\n"
+    assert not old.exists()
+
+
+def test_main_prune_audio_dry_run_keeps_the_downloads(tmp_path, capsys):
+    import os
+    from datetime import timedelta
+
+    from podscribe.cli import main
+
+    audio = tmp_path / "data" / "audio"
+    audio.mkdir(parents=True)
+    old = audio / "old.mp3"
+    old.write_bytes(b"a")
+    stamp = (datetime.now() - timedelta(days=8)).timestamp()
+    os.utime(old, (stamp, stamp))
+
+    exit_code = main(["prune-audio", "--dry-run", "--config", str(_write_config(tmp_path))])
+
+    assert exit_code == 0
+    assert capsys.readouterr().out == f"would prune: {old}\n"
+    assert old.exists()
+
 

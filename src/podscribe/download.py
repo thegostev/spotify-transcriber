@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import hashlib
+from datetime import datetime
 from pathlib import Path, PurePosixPath
 from urllib.parse import urlparse
 
 from podscribe.http import HttpClientLike
 from podscribe.models import FeedItem
 
+AUDIO_DIRNAME = "audio"
 DEFAULT_AUDIO_NAME = "episode.mp3"
+DEFAULT_KEEP_DAYS = 7
+SECONDS_PER_DAY = 24 * 60 * 60
 URL_TAG_LENGTH = 10
 
 
@@ -48,3 +52,44 @@ def download_audio(item: FeedItem, directory: Path, client: HttpClientLike, *, o
     if destination.exists() and not overwrite:
         return destination
     return client.download(item.audio_url, destination)
+
+
+def prune_audio(
+    directory: Path,
+    *,
+    keep_days: float = DEFAULT_KEEP_DAYS,
+    now: datetime | None = None,
+    dry_run: bool = False,
+) -> list[Path]:
+    """Delete cached audio older than ``keep_days`` and return the paths.
+
+    A file is kept when its modification time is at or after the cutoff, so a
+    download in progress is never touched while the window is longer than a
+    run.
+
+    Args:
+        directory: Audio cache directory; a missing directory prunes nothing.
+        keep_days: How long a downloaded file may stay.
+        now: Clock for the cutoff; defaults to the current time.
+        dry_run: Report the paths without deleting them.
+
+    Returns:
+        The deleted (or would-be deleted) paths.
+    """
+    if not directory.is_dir():
+        return []
+    cutoff = (now or datetime.now()).timestamp() - keep_days * SECONDS_PER_DAY
+    pruned = []
+    for path in sorted(directory.iterdir()):
+        if not path.is_file():
+            continue
+        try:
+            modified = path.stat().st_mtime
+        except OSError:
+            continue
+        if modified >= cutoff:
+            continue
+        if not dry_run:
+            path.unlink(missing_ok=True)
+        pruned.append(path)
+    return pruned
