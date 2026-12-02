@@ -29,7 +29,7 @@ from podscribe.models import EpisodeNote, EpisodeRef
 from podscribe.names import correct_analysis, derive_names
 from podscribe.note import NoteExistsError, note_names, render_analysis_note, render_episode_note
 from podscribe.owner import clear_owner, owner_job, owner_path, write_owner
-from podscribe.queue import DONE, QUEUED, RUNNING, Job, enqueue, list_jobs, open_store
+from podscribe.queue import DONE, QUEUED, RUNNING, Job, enqueue, list_jobs, open_store, requeue
 from podscribe.remote import RemoteError, load_remote_config, read_status, remote_line, run_subprocess, send_add
 
 SUPERWHISPER_LOCK = Path("~/.superwhisper.lock")
@@ -304,6 +304,10 @@ def build_parser() -> argparse.ArgumentParser:
     add.add_argument("--config", default="config.yaml", help="path to config.yaml (default: ./config.yaml)")
     status = commands.add_parser("status", help="list queued, running and finished jobs")
     status.add_argument("--config", default="config.yaml", help="path to config.yaml (default: ./config.yaml)")
+    requeue_command = commands.add_parser("requeue", help="return a finished job to the queue")
+    requeue_command.add_argument("target", help="episode link or job id")
+    requeue_command.add_argument("--dry-run", action="store_true", help="report what would be requeued without writing")
+    requeue_command.add_argument("--config", default="config.yaml", help="path to config.yaml (default: ./config.yaml)")
     run = commands.add_parser("run", help="process queued links, one at a time")
     run.add_argument("--once", action="store_true", help="drain the queued jobs and exit")
     run.add_argument("--config", default="config.yaml", help="path to config.yaml (default: ./config.yaml)")
@@ -350,6 +354,8 @@ def main(
         return _add_command(args, config)
     if args.command == "status":
         return _status_command(config)
+    if args.command == "requeue":
+        return _requeue_command(args, config)
     if args.command == "run":
         return _run_command(args, config, client=client, analyzer=analyzer)
     if args.command == "install-service":
@@ -459,6 +465,23 @@ def _status_command(config: Config) -> int:
     owner = owner_job(owner_path(data_dir))
     for line in format_status(jobs, lock_held=superwhisper_lock_held, analyzing_job=owner):
         print(line)
+    return 0
+
+
+def _requeue_command(args: argparse.Namespace, config: Config) -> int:
+    """Return one finished job to the queue and report the result."""
+    try:
+        result = requeue(open_store(config.paths["data_dir"]), args.target, dry_run=args.dry_run)
+    except (LookupError, ValueError) as exc:
+        print(f"podscribe: {exc}", file=sys.stderr)
+        return 1
+    job = result.job
+    if args.dry_run:
+        print(f"would requeue: {job.episode_url}")
+    elif result.status == "already_queued":
+        print(f"already queued: {job.episode_url}")
+    else:
+        print(f"requeued: {job.episode_url}")
     return 0
 
 
