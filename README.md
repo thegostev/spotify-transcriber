@@ -21,6 +21,8 @@ uv sync            # once
 uv run pytest -q   # the suite; add -m "not slow" to skip model and real-audio tests
 ```
 
+The default suite runs offline: it swaps recorded responses in for the real HTTP calls.
+
 ## Queue and service
 
 `podscribe add <episode link>` writes the link to a SQLite queue at `paths.data_dir/queue.db` and returns at once. A worker processes jobs one at a time, so intake never waits for an episode and Superwhisper only handles one file at a time.
