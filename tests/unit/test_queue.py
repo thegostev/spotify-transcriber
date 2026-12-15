@@ -5,8 +5,6 @@ from __future__ import annotations
 from datetime import datetime
 from pathlib import Path
 
-import pytest
-
 URL = "https://open.spotify.com/episode/abc123"
 TRACKED_URLS = (
     "https://open.spotify.com/episode/abc123?si=e72ca56168534d0c",
@@ -174,7 +172,6 @@ def test_finish_records_the_final_state_and_time(config_factory):
     assert list_jobs(store)[0] == finished
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1418")
 def test_finish_records_the_audio_path(config_factory):
     from podscribe.queue import claim_next, enqueue, finish, list_jobs, open_store
 
@@ -194,7 +191,6 @@ def test_finish_records_the_audio_path(config_factory):
     assert list_jobs(store)[0].audio_path == "/audio/episode.mp3"
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1418")
 def test_open_store_adds_the_audio_path_column_to_an_existing_database(config_factory):
     import sqlite3
 

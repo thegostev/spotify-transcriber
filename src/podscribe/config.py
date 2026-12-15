@@ -30,6 +30,7 @@ ANALYZER_BACKENDS: dict[str, tuple[str, ...]] = {
 }
 
 DEFAULT_CONFIG_PATH = Path("config.yaml")
+AUDIO_KEEP_DAYS_DEFAULT = 7
 
 
 class ConfigError(Exception):
@@ -86,6 +87,16 @@ def _validate_analyzer(analyzer: dict[str, Any], source: Path) -> None:
             raise ConfigError(f"config file {source} needs {{audio}} in analyzer.command.argv")
 
 
+def _paths_with_audio_keep_days(values: dict[str, Any], source: Path) -> dict[str, Any]:
+    """Expand tildes in path values and carry ``audio_keep_days`` through as a number."""
+    keep_days = values.get("audio_keep_days", AUDIO_KEEP_DAYS_DEFAULT)
+    if isinstance(keep_days, bool) or not isinstance(keep_days, (int, float)):
+        raise ConfigError(f"config file {source} needs a number paths.audio_keep_days")
+    paths = {key: str(Path(str(value)).expanduser()) for key, value in values.items() if key != "audio_keep_days"}
+    paths["audio_keep_days"] = keep_days
+    return paths
+
+
 def load_config(path: Path | str = DEFAULT_CONFIG_PATH) -> Config:
     """Read config.yaml, expand path tildes and validate required keys.
 
@@ -119,5 +130,5 @@ def load_config(path: Path | str = DEFAULT_CONFIG_PATH) -> Config:
                 raise ConfigError(f"config file {source} is missing key {section}.{key}")
         sections[section] = values
     _validate_analyzer(sections["analyzer"], source)
-    paths = {key: str(Path(str(value)).expanduser()) for key, value in sections["paths"].items()}
+    paths = _paths_with_audio_keep_days(sections["paths"], source)
     return Config(paths=paths, source=source, **{name: sections[name] for name in SECTIONS if name != "paths"})

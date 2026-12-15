@@ -27,11 +27,14 @@ CREATE TABLE IF NOT EXISTS jobs (
     state TEXT NOT NULL,
     note_path TEXT,
     reason TEXT,
+    audio_path TEXT,
     created_at TEXT NOT NULL,
     started_at TEXT,
     finished_at TEXT
 )
 """
+
+_MIGRATION_COLUMNS = (("audio_path", "TEXT"),)
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,6 +46,7 @@ class Job:
     state: str
     note_path: str | None = None
     reason: str | None = None
+    audio_path: str | None = None
     created_at: str = ""
     started_at: str | None = None
     finished_at: str | None = None
@@ -70,13 +74,22 @@ def open_store(data_dir: Path | str) -> Store:
     return Store(path)
 
 
+def _add_missing_columns(connection: sqlite3.Connection) -> None:
+    """Add columns introduced after a database was first created."""
+    columns = {row["name"] for row in connection.execute("PRAGMA table_info(jobs)")}
+    for name, kind in _MIGRATION_COLUMNS:
+        if name not in columns:
+            connection.execute(f"ALTER TABLE jobs ADD COLUMN {name} {kind}")
+
+
 def _connect(store: Store) -> sqlite3.Connection:
-    """Open the store and make sure the jobs table exists."""
+    """Open the store, make sure the jobs table exists and migrate old databases."""
     Path(store.path).parent.mkdir(parents=True, exist_ok=True)
     connection = sqlite3.connect(store.path, isolation_level=None)
     connection.row_factory = sqlite3.Row
     connection.execute("PRAGMA busy_timeout = 5000")
     connection.execute(_SCHEMA)
+    _add_missing_columns(connection)
     return connection
 
 
@@ -212,6 +225,7 @@ def finish(
     state: str,
     *,
     note_path: Path | str | None = None,
+    audio_path: Path | str | None = None,
     reason: str | None = None,
     now: datetime | None = None,
 ) -> Job:
@@ -222,6 +236,7 @@ def finish(
         job: The claimed job.
         state: Final state: done, unmatched or failed.
         note_path: Episode note written for a done job.
+        audio_path: Audio file the job used, kept for later pruning.
         reason: Why an unmatched or failed job stopped.
         now: Finish time; defaults to the current time.
 
@@ -236,8 +251,15 @@ def finish(
     connection = _connect(store)
     try:
         connection.execute(
-            "UPDATE jobs SET state = ?, note_path = ?, reason = ?, finished_at = ? WHERE id = ?",
-            (state, str(note_path) if note_path else None, reason, _timestamp(now), job.id),
+            "UPDATE jobs SET state = ?, note_path = ?, audio_path = ?, reason = ?, finished_at = ? WHERE id = ?",
+            (
+                state,
+                str(note_path) if note_path else None,
+                str(audio_path) if audio_path else None,
+                reason,
+                _timestamp(now),
+                job.id,
+            ),
         )
         return _job(connection.execute("SELECT * FROM jobs WHERE id = ?", (job.id,)).fetchone())
     finally:
