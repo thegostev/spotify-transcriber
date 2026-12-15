@@ -5,9 +5,84 @@ from __future__ import annotations
 import fcntl
 from datetime import datetime
 
+import pytest
+
 from podscribe.queue import Job
 
 URL = "https://open.spotify.com/episode/abc123"
+
+
+@pytest.mark.xfail(strict=True, reason="LAG-1129")
+def test_format_status_shows_the_age_of_a_running_job():
+    from podscribe.cli import format_status
+
+    jobs = [Job(id=1, episode_url=URL, state="running", started_at="2026-11-20T12:05:00")]
+
+    assert format_status(jobs, lock_held=lambda: False, now=datetime(2026, 11, 20, 17, 17, 0)) == [
+        f"running  {URL}  (5h 12m, started 12:05)"
+    ]
+
+
+@pytest.mark.xfail(strict=True, reason="LAG-1129")
+def test_format_status_shows_minutes_alone_for_a_young_run():
+    from podscribe.cli import format_status
+
+    jobs = [Job(id=1, episode_url=URL, state="running", started_at="2026-11-20T12:05:30")]
+
+    assert format_status(jobs, lock_held=lambda: False, now=datetime(2026, 11, 20, 12, 17, 30)) == [
+        f"running  {URL}  (12m, started 12:05)"
+    ]
+
+
+@pytest.mark.xfail(strict=True, reason="LAG-1129")
+def test_format_status_flags_a_run_past_the_lease_as_stale():
+    from podscribe.cli import format_status
+
+    jobs = [Job(id=1, episode_url=URL, state="running", started_at="2026-11-19T09:04:00")]
+
+    assert format_status(jobs, lock_held=lambda: False, now=datetime(2026, 11, 20, 12, 10, 0)) == [
+        f"running  {URL}  (stale, 27h 6m, started 09:04)"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("now", "age"),
+    [
+        (datetime(2026, 11, 20, 14, 59, 59), "5h 59m"),
+        (datetime(2026, 11, 20, 15, 0, 0), "6h"),
+    ],
+)
+@pytest.mark.xfail(strict=True, reason="LAG-1129")
+def test_format_status_does_not_flag_a_run_inside_the_lease(now, age):
+    from podscribe.cli import format_status
+
+    jobs = [Job(id=1, episode_url=URL, state="running", started_at="2026-11-20T09:00:00")]
+
+    assert format_status(jobs, lock_held=lambda: False, now=now) == [
+        f"running  {URL}  ({age}, started 09:00)"
+    ]
+
+
+@pytest.mark.xfail(strict=True, reason="LAG-1129")
+def test_format_status_keeps_the_question_mark_for_an_unreadable_start():
+    from podscribe.cli import format_status
+
+    jobs = [Job(id=1, episode_url=URL, state="running", started_at="not-a-time")]
+
+    assert format_status(jobs, lock_held=lambda: False, now=datetime(2026, 11, 20, 12, 10, 0)) == [
+        f"running  {URL}  (started ?)"
+    ]
+
+
+@pytest.mark.xfail(strict=True, reason="LAG-1129")
+def test_format_status_measures_a_run_from_the_air_clock_as_zero():
+    from podscribe.cli import format_status
+
+    jobs = [Job(id=1, episode_url=URL, state="running", started_at="2026-11-20T12:30:00")]
+
+    assert format_status(jobs, lock_held=lambda: False, now=datetime(2026, 11, 20, 12, 10, 0)) == [
+        f"running  {URL}  (0m, started 12:30)"
+    ]
 
 
 def test_format_status_lists_every_state():
