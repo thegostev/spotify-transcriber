@@ -141,12 +141,13 @@ def rex_remote(**overrides):
     return RemoteConfig(**values)
 
 
-def status_screen(*lines: str, token: str = "test") -> str:
+def status_screen(*lines: str, token: str = "test", code: int | None = None) -> str:
     from podscribe.remote import STATUS_BEGIN, STATUS_END
 
     begin, end = f"{STATUS_BEGIN}{token}__", f"{STATUS_END}{token}__"
     echoed = f"harald@mini bootstrap % echo {begin}; python -m podscribe status; echo {end}"
-    return "\n".join([echoed, begin, *lines, end, "harald@mini bootstrap %"]) + "\n"
+    exit_line = [] if code is None else [f"__podscribe_status_exit_{token}__{code}"]
+    return "\n".join([echoed, begin, *lines, *exit_line, end, "harald@mini bootstrap %"]) + "\n"
 
 
 def test_rex_send_types_the_line_and_submits_it():
@@ -326,3 +327,74 @@ def test_remote_line_puts_the_config_flag_after_the_action():
     assert shlex.split(remote_line(remote, "add", "https://x")) == [
         "python", "-m", "podscribe", "add", "https://x", "--config", "../bootstrap/config.yaml",
     ]
+
+
+@pytest.mark.xfail(strict=True, reason="LAG-1147")
+def test_rex_status_reports_a_failing_far_side_exit(monkeypatch):
+    from podscribe import remote as remote_module
+    from podscribe.remote import read_status
+
+    runner = FakeRunner(
+        completed([], 0),
+        completed([], 0, stdout=status_screen("podscribe: store is locked", code=1)),
+    )
+    monkeypatch.setattr(remote_module.time, "sleep", lambda seconds: None)
+
+    result = read_status(rex_remote(), run=runner, token="test")
+
+    assert (result.text, result.exit_code) == ("podscribe: store is locked", 1)
+
+
+@pytest.mark.xfail(strict=True, reason="LAG-1147")
+def test_ssh_status_reports_a_failing_far_side_exit():
+    from podscribe.remote import read_status
+
+    runner = FakeRunner(completed([], 0, stdout=status_screen("error: database is locked", code=2)))
+
+    result = read_status(rex_remote(transport="ssh"), run=runner, token="test")
+
+    assert (result.text, result.exit_code) == ("error: database is locked", 2)
+    assert "2>&1" in runner.calls[0][-1]
+
+
+@pytest.mark.xfail(strict=True, reason="LAG-1147")
+def test_cli_remote_status_exits_one_when_a_rex_status_fails(tmp_path, capsys, monkeypatch):
+    from podscribe.cli import main
+
+    runner = FakeRunner(completed([], 0, stdout=status_screen("podscribe: store is locked", code=1)))
+    monkeypatch.setattr("podscribe.remote.secrets.token_hex", lambda size: "test")
+
+    code = main(["remote", "status", "--config", str(laptop_config(tmp_path))], remote_run=runner)
+
+    assert code == 1
+    assert "store is locked" in capsys.readouterr().out
+
+
+@pytest.mark.xfail(strict=True, reason="LAG-1147")
+def test_cli_remote_status_exits_one_when_an_ssh_status_fails(tmp_path, capsys, monkeypatch):
+    from podscribe.cli import main
+
+    runner = FakeRunner(completed([], 0, stdout=status_screen("error: database is locked", code=2)))
+    monkeypatch.setattr("podscribe.remote.secrets.token_hex", lambda size: "test")
+
+    code = main(
+        ["remote", "status", "--config", str(laptop_config(tmp_path, transport="ssh"))], remote_run=runner
+    )
+
+    assert code == 1
+    assert "database is locked" in capsys.readouterr().out
+
+
+@pytest.mark.xfail(strict=True, reason="LAG-1147")
+def test_cli_remote_status_exits_zero_on_success_over_ssh(tmp_path, capsys, monkeypatch):
+    from podscribe.cli import main
+
+    runner = FakeRunner(completed([], 0, stdout=status_screen("done  /vault/note.md", code=0)))
+    monkeypatch.setattr("podscribe.remote.secrets.token_hex", lambda size: "test")
+
+    code = main(
+        ["remote", "status", "--config", str(laptop_config(tmp_path, transport="ssh"))], remote_run=runner
+    )
+
+    assert code == 0
+    assert capsys.readouterr().out == "done  /vault/note.md\n"
