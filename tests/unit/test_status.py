@@ -12,7 +12,14 @@ from podscribe.queue import Job
 URL = "https://open.spotify.com/episode/abc123"
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1129")
+class FrozenDatetime(datetime):
+    """datetime with a fixed now, so a status line's age is deterministic."""
+
+    @classmethod
+    def now(cls, tz=None):
+        return cls(2026, 11, 20, 12, 15, 0)
+
+
 def test_format_status_shows_the_age_of_a_running_job():
     from podscribe.cli import format_status
 
@@ -23,7 +30,6 @@ def test_format_status_shows_the_age_of_a_running_job():
     ]
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1129")
 def test_format_status_shows_minutes_alone_for_a_young_run():
     from podscribe.cli import format_status
 
@@ -34,7 +40,6 @@ def test_format_status_shows_minutes_alone_for_a_young_run():
     ]
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1129")
 def test_format_status_flags_a_run_past_the_lease_as_stale():
     from podscribe.cli import format_status
 
@@ -52,7 +57,6 @@ def test_format_status_flags_a_run_past_the_lease_as_stale():
         (datetime(2026, 11, 20, 15, 0, 0), "6h"),
     ],
 )
-@pytest.mark.xfail(strict=True, reason="LAG-1129")
 def test_format_status_does_not_flag_a_run_inside_the_lease(now, age):
     from podscribe.cli import format_status
 
@@ -63,7 +67,6 @@ def test_format_status_does_not_flag_a_run_inside_the_lease(now, age):
     ]
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1129")
 def test_format_status_keeps_the_question_mark_for_an_unreadable_start():
     from podscribe.cli import format_status
 
@@ -74,7 +77,6 @@ def test_format_status_keeps_the_question_mark_for_an_unreadable_start():
     ]
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1129")
 def test_format_status_measures_a_run_from_the_air_clock_as_zero():
     from podscribe.cli import format_status
 
@@ -95,7 +97,7 @@ def test_format_status_lists_every_state():
         Job(id=2, episode_url="queued-url", state="queued", created_at="2026-11-20T12:01:00"),
     ]
 
-    assert format_status(jobs, lock_held=lambda: False) == [
+    assert format_status(jobs, lock_held=lambda: False, now=datetime(2026, 11, 20, 12, 15, 0)) == [
         "done  /notes/episode.md",
         "failed  failed-url  (analyzer boom)",
         "unmatched  unmatched-url  (unmatched episode: Another)",
@@ -108,10 +110,13 @@ def test_format_status_flags_a_running_job_while_superwhisper_is_locked():
 
     jobs = [Job(id=1, episode_url=URL, state="running", started_at="2026-11-20T12:05:00")]
 
-    assert format_status(jobs, lock_held=lambda: True) == [
-        f"running  {URL}  (started 12:05)  waiting for Superwhisper"
+    now = datetime(2026, 11, 20, 12, 15, 0)
+    assert format_status(jobs, lock_held=lambda: True, now=now) == [
+        f"running  {URL}  (10m, started 12:05)  waiting for Superwhisper"
     ]
-    assert format_status(jobs, lock_held=lambda: False) == [f"running  {URL}  (started 12:05)"]
+    assert format_status(jobs, lock_held=lambda: False, now=now) == [
+        f"running  {URL}  (10m, started 12:05)"
+    ]
 
 
 def test_superwhisper_lock_probe_sees_a_held_lock(tmp_path):
@@ -160,8 +165,9 @@ def test_format_status_says_analyzing_when_podscribe_holds_the_lock():
 
     jobs = [Job(id=1, episode_url=URL, state="running", started_at="2026-11-20T12:05:00")]
 
-    assert format_status(jobs, lock_held=lambda: True, analyzing_job=1) == [
-        f"running  {URL}  (started 12:05)  analyzing"
+    now = datetime(2026, 11, 20, 12, 15, 0)
+    assert format_status(jobs, lock_held=lambda: True, now=now, analyzing_job=1) == [
+        f"running  {URL}  (10m, started 12:05)  analyzing"
     ]
 
 
@@ -180,9 +186,10 @@ def test_main_status_names_the_running_job_that_holds_the_lock(config_factory, c
 
     monkeypatch.setattr(cli, "load_config", lambda path: config)
     monkeypatch.setattr(cli, "superwhisper_lock_held", lambda: True)
+    monkeypatch.setattr(cli, "datetime", FrozenDatetime)
 
     assert cli.main(["status"]) == 0
-    assert capsys.readouterr().out == f"running  {URL}  (started 12:05)  analyzing\n"
+    assert capsys.readouterr().out == f"running  {URL}  (10m, started 12:05)  analyzing\n"
 
 
 def test_main_status_still_waits_when_the_owner_file_is_stale(config_factory, capsys, monkeypatch):
@@ -198,6 +205,7 @@ def test_main_status_still_waits_when_the_owner_file_is_stale(config_factory, ca
 
     monkeypatch.setattr(cli, "load_config", lambda path: config)
     monkeypatch.setattr(cli, "superwhisper_lock_held", lambda: True)
+    monkeypatch.setattr(cli, "datetime", FrozenDatetime)
 
     assert cli.main(["status"]) == 0
-    assert capsys.readouterr().out == f"running  {URL}  (started 12:05)  waiting for Superwhisper\n"
+    assert capsys.readouterr().out == f"running  {URL}  (10m, started 12:05)  waiting for Superwhisper\n"

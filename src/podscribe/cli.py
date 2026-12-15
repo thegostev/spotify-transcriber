@@ -7,7 +7,7 @@ import os
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from podscribe.analyzer import Analyzer, build_analyzer
@@ -29,7 +29,17 @@ from podscribe.models import EpisodeNote, EpisodeRef
 from podscribe.names import correct_analysis, derive_names
 from podscribe.note import NoteExistsError, note_names, render_analysis_note, render_episode_note
 from podscribe.owner import clear_owner, owner_job, owner_path, write_owner
-from podscribe.queue import DONE, QUEUED, RUNNING, Job, enqueue, list_jobs, open_store, requeue
+from podscribe.queue import (
+    DONE,
+    QUEUED,
+    RUNNING,
+    STALE_RUN,
+    Job,
+    enqueue,
+    list_jobs,
+    open_store,
+    requeue,
+)
 from podscribe.remote import RemoteError, load_remote_config, read_status, remote_line, run_subprocess, send_add
 
 SUPERWHISPER_LOCK = Path("~/.superwhisper.lock")
@@ -431,6 +441,30 @@ def _clock(stamp: str | None) -> str:
         return "?"
 
 
+def _duration(elapsed: timedelta) -> str:
+    """Return ``5h 12m``, ``6h`` on the hour, or ``12m`` under an hour."""
+    minutes = int(elapsed.total_seconds() // 60)
+    hours, minutes = divmod(minutes, 60)
+    if not hours:
+        return f"{minutes}m"
+    return f"{hours}h {minutes}m" if minutes else f"{hours}h"
+
+
+def _run_detail(stamp: str | None, now: datetime) -> str:
+    """Describe a running job's start: its age and clock, stale past the lease.
+
+    An unreadable start shows ``?`` and claims no age, and a start later than
+    ``now`` counts as no age at all, so a skewed clock cannot print ``-3m``.
+    """
+    try:
+        started = datetime.fromisoformat(stamp or "")
+    except ValueError:
+        return "started ?"
+    elapsed = max(now - started, timedelta())
+    detail = f"{_duration(elapsed)}, started {started.strftime(STATUS_TIME_FORMAT)}"
+    return f"stale, {detail}" if elapsed > STALE_RUN else detail
+
+
 def superwhisper_lock_held(path: Path | str = SUPERWHISPER_LOCK) -> bool:
     """Return True when another process holds the shared Superwhisper lock.
 
@@ -458,12 +492,14 @@ def superwhisper_lock_held(path: Path | str = SUPERWHISPER_LOCK) -> bool:
 
 
 def format_status(
-    jobs: list[Job], *, lock_held: Callable[[], bool], analyzing_job: int | None = None
+    jobs: list[Job], *, lock_held: Callable[[], bool], now: datetime, analyzing_job: int | None = None
 ) -> list[str]:
     """Render one status line per job, newest first, flagging a held lock.
 
     ``analyzing_job`` names the job podscribe's own worker has in the analyzer,
     so its lock reads as work rather than as waiting for the meetings daemon.
+    ``now`` is passed in rather than read here, so a running job's age renders
+    the same in every test; a run older than the worker's lease reads as stale.
     """
     waiting = lock_held() if any(job.state == RUNNING for job in jobs) else False
     lines = []
@@ -471,7 +507,7 @@ def format_status(
         if job.state == QUEUED:
             line = f"queued  {job.episode_url}  (added {_clock(job.created_at)})"
         elif job.state == RUNNING:
-            line = f"running  {job.episode_url}  (started {_clock(job.started_at)})"
+            line = f"running  {job.episode_url}  ({_run_detail(job.started_at, now)})"
             if waiting:
                 line += "  analyzing" if analyzing_job == job.id else "  waiting for Superwhisper"
         elif job.state == DONE:
@@ -487,7 +523,9 @@ def _status_command(config: Config) -> int:
     data_dir = config.paths["data_dir"]
     jobs = list_jobs(open_store(data_dir))
     owner = owner_job(owner_path(data_dir))
-    for line in format_status(jobs, lock_held=superwhisper_lock_held, analyzing_job=owner):
+    for line in format_status(
+        jobs, lock_held=superwhisper_lock_held, now=datetime.now(), analyzing_job=owner
+    ):
         print(line)
     return 0
 
