@@ -5,8 +5,6 @@ from __future__ import annotations
 from datetime import datetime
 from pathlib import Path
 
-import pytest
-
 from podscribe.analyzer import AnalyzerResult
 from podscribe.config import Config
 from podscribe.models import EpisodeRef, Segment, Transcript
@@ -316,7 +314,6 @@ def test_main_add_dry_run_writes_nothing(tmp_path, capsys):
     assert not (tmp_path / "data" / "queue.db").exists()
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1412")
 def test_main_requeue_returns_a_finished_job_to_the_queue(tmp_path, capsys):
     from podscribe.cli import main
     from podscribe.queue import claim_next, enqueue, finish, list_jobs, open_store
@@ -334,7 +331,6 @@ def test_main_requeue_returns_a_finished_job_to_the_queue(tmp_path, capsys):
     assert list_jobs(store)[0].state == "queued"
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1412")
 def test_main_requeue_dry_run_prints_the_target_without_writing(tmp_path, capsys):
     from podscribe.cli import main
 
@@ -353,7 +349,6 @@ def test_main_requeue_dry_run_prints_the_target_without_writing(tmp_path, capsys
     assert not (tmp_path / "data" / "queue.db").exists()
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1412")
 def test_main_requeue_refuses_a_running_job(tmp_path, capsys):
     from podscribe.cli import main
     from podscribe.queue import claim_next, enqueue, open_store
