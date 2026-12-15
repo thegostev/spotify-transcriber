@@ -5,6 +5,8 @@ from __future__ import annotations
 from datetime import datetime
 from pathlib import Path
 
+import pytest
+
 URL = "https://open.spotify.com/episode/abc123"
 TRACKED_URLS = (
     "https://open.spotify.com/episode/abc123?si=e72ca56168534d0c",
@@ -197,6 +199,100 @@ def test_requeue_stale_leaves_a_fresh_running_job_alone(config_factory):
 
     assert requeue_stale(store, now=datetime(2026, 11, 20, 12, 0, 0)) == []
     assert list_jobs(store)[0].state == "running"
+
+
+@pytest.mark.xfail(strict=True, reason="LAG-1412")
+@pytest.mark.parametrize("state", ["done", "failed", "unmatched"])
+def test_requeue_returns_a_finished_job_to_the_queue(config_factory, state):
+    from podscribe.queue import claim_next, enqueue, finish, open_store, requeue
+
+    store = open_store(config_factory().paths["data_dir"])
+    enqueue(store, URL)
+    job = finish(store, claim_next(store), state, reason="stopped", now=datetime(2026, 11, 20, 12, 9, 0))
+
+    result = requeue(store, URL)
+
+    assert result.status == "requeued"
+    assert result.job.id == job.id
+    assert result.job.state == "queued"
+    assert result.job.reason is None
+    assert result.job.started_at is None
+    assert result.job.finished_at is None
+
+
+@pytest.mark.xfail(strict=True, reason="LAG-1412")
+def test_requeue_finds_a_done_job_by_its_canonical_url(config_factory):
+    import sqlite3
+
+    from podscribe.queue import list_jobs, open_store, requeue
+
+    store = open_store(config_factory().paths["data_dir"])
+    list_jobs(store)
+    with sqlite3.connect(store.path) as connection:
+        connection.execute(
+            "INSERT INTO jobs (episode_url, state, created_at) VALUES (?, ?, ?)",
+            ("https://open.spotify.com/episode/abc123?si=e72ca56168534d0c", "done", "2026-11-21T08:08:00"),
+        )
+
+    result = requeue(store, TRACKED_URLS[1])
+
+    assert result.status == "requeued"
+    assert result.job.episode_url == URL
+
+
+@pytest.mark.xfail(strict=True, reason="LAG-1412")
+def test_requeue_accepts_a_job_id(config_factory):
+    from podscribe.queue import claim_next, enqueue, finish, open_store, requeue
+
+    store = open_store(config_factory().paths["data_dir"])
+    enqueue(store, URL)
+    job = finish(store, claim_next(store), "failed", reason="boom")
+
+    result = requeue(store, job.id)
+
+    assert result.status == "requeued"
+    assert result.job.id == job.id
+    assert result.job.state == "queued"
+
+
+@pytest.mark.xfail(strict=True, reason="LAG-1412")
+def test_requeue_refuses_a_running_job(config_factory):
+    from podscribe.queue import claim_next, enqueue, open_store, requeue
+
+    store = open_store(config_factory().paths["data_dir"])
+    enqueue(store, URL)
+    claim_next(store)
+
+    result = requeue(store, URL)
+
+    assert result.status == "running"
+    assert result.job.state == "running"
+    assert result.job.started_at is not None
+
+
+@pytest.mark.xfail(strict=True, reason="LAG-1412")
+def test_requeue_leaves_a_queued_job_alone(config_factory):
+    from podscribe.queue import enqueue, open_store, requeue
+
+    store = open_store(config_factory().paths["data_dir"])
+    job = enqueue(store, URL).job
+
+    result = requeue(store, URL)
+
+    assert result.status == "already_queued"
+    assert result.job == job
+
+
+@pytest.mark.xfail(strict=True, reason="LAG-1412")
+def test_requeue_reports_an_unknown_target(config_factory):
+    from podscribe.queue import open_store, requeue
+
+    store = open_store(config_factory().paths["data_dir"])
+
+    result = requeue(store, URL)
+
+    assert result.status == "not_found"
+    assert result.job is None
 
 
 def test_requeue_stale_treats_a_missing_start_time_as_stale(config_factory):
