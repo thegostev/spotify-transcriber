@@ -57,6 +57,14 @@ class EnqueueResult:
 
 
 @dataclass(frozen=True, slots=True)
+class RequeueResult:
+    """What requeueing one job changed: a status and the matched job."""
+
+    status: str
+    job: Job | None
+
+
+@dataclass(frozen=True, slots=True)
 class Store:
     """Location of the queue database; its parent is created on demand."""
 
@@ -156,6 +164,56 @@ def enqueue(store: Store, url: str, *, now: datetime | None = None) -> EnqueueRe
                 row = connection.execute("SELECT * FROM jobs WHERE id = ?", (current.id,)).fetchone()
         connection.execute("COMMIT")
         return EnqueueResult(status, _job(row))
+    except BaseException:
+        connection.execute("ROLLBACK")
+        raise
+    finally:
+        connection.close()
+
+
+def _find_target(connection: sqlite3.Connection, target: str | int) -> sqlite3.Row | None:
+    """Return the job named by an episode link or a job id."""
+    if isinstance(target, int):
+        return connection.execute("SELECT * FROM jobs WHERE id = ?", (target,)).fetchone()
+    return _find_job(connection, canonical_episode_url(target))
+
+
+def requeue(store: Store, target: str | int) -> RequeueResult:
+    """Return a finished job to the queue by episode link or job id.
+
+    A running job is refused: podscribe may hold it right now, so changing
+    its state would let two workers race for one episode. A queued job is
+    already where it needs to be and is left alone.
+
+    Args:
+        store: The queue database.
+        target: Episode link in any share form, or a job id.
+
+    Returns:
+        ``requeued``, ``already_queued``, ``running`` or ``not_found``, with
+        the matched job except when the target is unknown.
+    """
+    connection = _connect(store)
+    try:
+        connection.execute("BEGIN IMMEDIATE")
+        row = _find_target(connection, target)
+        if row is None:
+            connection.execute("COMMIT")
+            return RequeueResult("not_found", None)
+        job = _job(row)
+        if job.state == RUNNING:
+            connection.execute("COMMIT")
+            return RequeueResult("running", job)
+        if job.state == QUEUED:
+            connection.execute("COMMIT")
+            return RequeueResult("already_queued", job)
+        connection.execute(
+            "UPDATE jobs SET state = ?, reason = NULL, started_at = NULL, finished_at = NULL WHERE id = ?",
+            (QUEUED, job.id),
+        )
+        row = connection.execute("SELECT * FROM jobs WHERE id = ?", (job.id,)).fetchone()
+        connection.execute("COMMIT")
+        return RequeueResult("requeued", _job(row))
     except BaseException:
         connection.execute("ROLLBACK")
         raise

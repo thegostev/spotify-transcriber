@@ -201,7 +201,6 @@ def test_requeue_stale_leaves_a_fresh_running_job_alone(config_factory):
     assert list_jobs(store)[0].state == "running"
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1412")
 @pytest.mark.parametrize("state", ["done", "failed", "unmatched"])
 def test_requeue_returns_a_finished_job_to_the_queue(config_factory, state):
     from podscribe.queue import claim_next, enqueue, finish, open_store, requeue
@@ -220,7 +219,6 @@ def test_requeue_returns_a_finished_job_to_the_queue(config_factory, state):
     assert result.job.finished_at is None
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1412")
 def test_requeue_finds_a_done_job_by_its_canonical_url(config_factory):
     import sqlite3
 
@@ -240,7 +238,6 @@ def test_requeue_finds_a_done_job_by_its_canonical_url(config_factory):
     assert result.job.episode_url == URL
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1412")
 def test_requeue_accepts_a_job_id(config_factory):
     from podscribe.queue import claim_next, enqueue, finish, open_store, requeue
 
@@ -255,7 +252,6 @@ def test_requeue_accepts_a_job_id(config_factory):
     assert result.job.state == "queued"
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1412")
 def test_requeue_refuses_a_running_job(config_factory):
     from podscribe.queue import claim_next, enqueue, open_store, requeue
 
@@ -270,7 +266,6 @@ def test_requeue_refuses_a_running_job(config_factory):
     assert result.job.started_at is not None
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1412")
 def test_requeue_leaves_a_queued_job_alone(config_factory):
     from podscribe.queue import enqueue, open_store, requeue
 
@@ -283,7 +278,6 @@ def test_requeue_leaves_a_queued_job_alone(config_factory):
     assert result.job == job
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1412")
 def test_requeue_reports_an_unknown_target(config_factory):
     from podscribe.queue import open_store, requeue
 
