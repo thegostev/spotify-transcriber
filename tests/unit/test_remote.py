@@ -141,13 +141,15 @@ def rex_remote(**overrides):
     return RemoteConfig(**values)
 
 
-def status_screen(*lines: str, token: str = "test", code: int | None = None) -> str:
-    from podscribe.remote import STATUS_BEGIN, STATUS_END
+def status_screen(*lines: str, token: str = "test", code: int = 0) -> str:
+    from podscribe.remote import STATUS_BEGIN, STATUS_END, STATUS_EXIT
 
     begin, end = f"{STATUS_BEGIN}{token}__", f"{STATUS_END}{token}__"
-    echoed = f"harald@mini bootstrap % echo {begin}; python -m podscribe status; echo {end}"
-    exit_line = [] if code is None else [f"__podscribe_status_exit_{token}__{code}"]
-    return "\n".join([echoed, begin, *lines, *exit_line, end, "harald@mini bootstrap %"]) + "\n"
+    echoed = (
+        f"harald@mini bootstrap % echo {begin}; python -m podscribe status 2>&1; "
+        f"echo {STATUS_EXIT}{token}__$?; echo {end}"
+    )
+    return "\n".join([echoed, begin, *lines, f"{STATUS_EXIT}{token}__{code}", end, "harald@mini bootstrap %"]) + "\n"
 
 
 def test_rex_send_types_the_line_and_submits_it():
@@ -203,7 +205,7 @@ def test_rex_status_polls_the_screen_until_the_end_marker(monkeypatch):
 
     output = read_status(rex_remote(), run=runner, token="test")
 
-    assert output == "done  /vault/note.md\nqueued  https://x  (added 08:00)"
+    assert output.text == "done  /vault/note.md\nqueued  https://x  (added 08:00)"
     assert runner.calls[1][:2] == ["rex", "-S"]
     assert "--unwrap" in runner.calls[1]
 
@@ -227,7 +229,7 @@ def test_ssh_status_returns_the_text_between_the_markers():
 
     output = read_status(rex_remote(transport="ssh"), run=runner, token="test")
 
-    assert output == "failed  https://x  (download)"
+    assert output.text == "failed  https://x  (download)"
 
 
 def laptop_config(tmp_path, *, transport: str = "rex"):
@@ -303,7 +305,7 @@ def test_rex_status_ignores_an_older_status_still_on_the_screen(monkeypatch):
 
     output = read_status(rex_remote(), run=runner, token="test")
 
-    assert output == "done  new"
+    assert output.text == "done  new"
 
 
 def test_load_remote_config_reads_the_far_side_config_path(tmp_path):
@@ -329,7 +331,6 @@ def test_remote_line_puts_the_config_flag_after_the_action():
     ]
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1147")
 def test_rex_status_reports_a_failing_far_side_exit(monkeypatch):
     from podscribe import remote as remote_module
     from podscribe.remote import read_status
@@ -345,7 +346,6 @@ def test_rex_status_reports_a_failing_far_side_exit(monkeypatch):
     assert (result.text, result.exit_code) == ("podscribe: store is locked", 1)
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1147")
 def test_ssh_status_reports_a_failing_far_side_exit():
     from podscribe.remote import read_status
 
@@ -357,11 +357,13 @@ def test_ssh_status_reports_a_failing_far_side_exit():
     assert "2>&1" in runner.calls[0][-1]
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1147")
 def test_cli_remote_status_exits_one_when_a_rex_status_fails(tmp_path, capsys, monkeypatch):
     from podscribe.cli import main
 
-    runner = FakeRunner(completed([], 0, stdout=status_screen("podscribe: store is locked", code=1)))
+    runner = FakeRunner(
+        completed([], 0),
+        completed([], 0, stdout=status_screen("podscribe: store is locked", code=1)),
+    )
     monkeypatch.setattr("podscribe.remote.secrets.token_hex", lambda size: "test")
 
     code = main(["remote", "status", "--config", str(laptop_config(tmp_path))], remote_run=runner)
@@ -370,7 +372,6 @@ def test_cli_remote_status_exits_one_when_a_rex_status_fails(tmp_path, capsys, m
     assert "store is locked" in capsys.readouterr().out
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1147")
 def test_cli_remote_status_exits_one_when_an_ssh_status_fails(tmp_path, capsys, monkeypatch):
     from podscribe.cli import main
 
@@ -385,7 +386,6 @@ def test_cli_remote_status_exits_one_when_an_ssh_status_fails(tmp_path, capsys, 
     assert "database is locked" in capsys.readouterr().out
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1147")
 def test_cli_remote_status_exits_zero_on_success_over_ssh(tmp_path, capsys, monkeypatch):
     from podscribe.cli import main
 

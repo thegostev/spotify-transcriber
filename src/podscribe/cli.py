@@ -368,8 +368,12 @@ def _remote_command(args: argparse.Namespace, *, run: Callable) -> int:
                 send_add(remote, args.episode_url, run=run)
                 print(f"sent: {args.episode_url}")
         else:
-            for line in read_status(remote, run=run).splitlines():
+            result = read_status(remote, run=run)
+            for line in result.text.splitlines():
                 print(line)
+            if result.exit_code != 0:
+                print(f"podscribe: far-side status failed (exit {result.exit_code})", file=sys.stderr)
+                return 1
     except (ConfigError, RemoteError) as exc:
         print(f"podscribe: {exc}", file=sys.stderr)
         return 1
