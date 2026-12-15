@@ -87,6 +87,42 @@ def test_load_config_exposes_every_section(tmp_path):
     assert config.source == tmp_path / "config.yaml"
 
 
+@pytest.mark.xfail(strict=True, reason="LAG-1418")
+def test_load_config_defaults_audio_keep_days_to_seven(tmp_path):
+    from podscribe.config import load_config
+
+    config = load_config(write_config(tmp_path))
+
+    assert config.paths["audio_keep_days"] == 7
+
+
+@pytest.mark.xfail(strict=True, reason="LAG-1418")
+def test_load_config_reads_audio_keep_days_as_a_number(tmp_path):
+    from podscribe.config import load_config
+
+    text = BASE_CONFIG.replace(
+        '  data_dir: "~/.podscribe"\n',
+        '  data_dir: "~/.podscribe"\n  audio_keep_days: 3\n',
+    )
+
+    config = load_config(write_config(tmp_path, text))
+
+    assert config.paths["audio_keep_days"] == 3
+
+
+@pytest.mark.xfail(strict=True, reason="LAG-1418")
+def test_load_config_rejects_a_non_numeric_audio_keep_days(tmp_path):
+    from podscribe.config import ConfigError, load_config
+
+    text = BASE_CONFIG.replace(
+        '  data_dir: "~/.podscribe"\n',
+        '  data_dir: "~/.podscribe"\n  audio_keep_days: seven\n',
+    )
+
+    with pytest.raises(ConfigError, match=r"paths\.audio_keep_days"):
+        load_config(write_config(tmp_path, text))
+
+
 def test_load_config_expands_tilde_in_paths(tmp_path, monkeypatch):
     from podscribe.config import load_config
 

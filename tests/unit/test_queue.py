@@ -5,6 +5,8 @@ from __future__ import annotations
 from datetime import datetime
 from pathlib import Path
 
+import pytest
+
 URL = "https://open.spotify.com/episode/abc123"
 TRACKED_URLS = (
     "https://open.spotify.com/episode/abc123?si=e72ca56168534d0c",
@@ -170,6 +172,52 @@ def test_finish_records_the_final_state_and_time(config_factory):
     assert finished.reason == "unmatched episode: Another"
     assert finished.finished_at == "2026-11-20T12:09:00"
     assert list_jobs(store)[0] == finished
+
+
+@pytest.mark.xfail(strict=True, reason="LAG-1418")
+def test_finish_records_the_audio_path(config_factory):
+    from podscribe.queue import claim_next, enqueue, finish, list_jobs, open_store
+
+    store = open_store(config_factory().paths["data_dir"])
+    enqueue(store, URL)
+    job = claim_next(store)
+
+    finished = finish(
+        store,
+        job,
+        "done",
+        note_path=Path("/notes/episode.md"),
+        audio_path=Path("/audio/episode.mp3"),
+    )
+
+    assert finished.audio_path == "/audio/episode.mp3"
+    assert list_jobs(store)[0].audio_path == "/audio/episode.mp3"
+
+
+@pytest.mark.xfail(strict=True, reason="LAG-1418")
+def test_open_store_adds_the_audio_path_column_to_an_existing_database(config_factory):
+    import sqlite3
+
+    from podscribe.queue import list_jobs, open_store
+
+    data_dir = config_factory().paths["data_dir"]
+    path = Path(data_dir) / "queue.db"
+    path.parent.mkdir(parents=True)
+    with sqlite3.connect(path) as connection:
+        connection.execute(
+            "CREATE TABLE jobs ("
+            "id INTEGER PRIMARY KEY AUTOINCREMENT, episode_url TEXT NOT NULL UNIQUE,"
+            " state TEXT NOT NULL, note_path TEXT, reason TEXT, created_at TEXT NOT NULL,"
+            " started_at TEXT, finished_at TEXT)"
+        )
+        connection.execute(
+            "INSERT INTO jobs (episode_url, state, created_at) VALUES (?, ?, ?)",
+            (URL, "done", "2026-11-20T12:00:00"),
+        )
+
+    store = open_store(data_dir)
+
+    assert [job.audio_path for job in list_jobs(store)] == [None]
 
 
 def test_requeue_stale_returns_an_old_running_job_to_the_queue(config_factory):
