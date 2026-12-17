@@ -7,6 +7,7 @@ paths:
   output_dir: "~/Documents/Obsidian/Personlig/raw/8 - Læring/1 - Podkaster"
   failure_notes_dir: "~/Documents/Obsidian/Utvikling/1 - Code/SpotifyTranscriber"
   data_dir: "~/.podscribe"                 # queue database, downloaded audio, chunks
+  audio_keep_days: 7                       # days a finished job's audio file is kept
   log_file: "~/.podscribe/podscribe.log"
 
 intake:
