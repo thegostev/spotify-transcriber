@@ -6,13 +6,9 @@ import sqlite3
 from datetime import datetime, timedelta
 from pathlib import Path
 
-import pytest
-
 URL = "https://open.spotify.com/episode/abc123"
 NOW = datetime(2026, 12, 18, 12, 0, 0)
 STAMP = "[2026-12-18 12:00:00]"
-
-pytestmark = pytest.mark.xfail(strict=True, reason="LAG-1419")
 
 
 def _audio(tmp_path: Path, name: str) -> Path:
