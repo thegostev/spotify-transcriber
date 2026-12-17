@@ -29,7 +29,7 @@ from podscribe.models import EpisodeNote, EpisodeRef
 from podscribe.names import correct_analysis, derive_names
 from podscribe.note import NoteExistsError, note_names, render_analysis_note, render_episode_note
 from podscribe.owner import clear_owner, owner_job, owner_path, write_owner
-from podscribe.queue import DONE, QUEUED, RUNNING, Job, enqueue, list_jobs, open_store
+from podscribe.queue import DONE, QUEUED, RUNNING, Job, enqueue, list_jobs, open_store, requeue
 from podscribe.remote import RemoteError, load_remote_config, read_status, remote_line, run_subprocess, send_add
 
 SUPERWHISPER_LOCK = Path("~/.superwhisper.lock")
@@ -302,6 +302,10 @@ def build_parser() -> argparse.ArgumentParser:
     add.add_argument("episode_url", help="Spotify episode link")
     add.add_argument("--dry-run", action="store_true", help="report what would be queued without writing")
     add.add_argument("--config", default="config.yaml", help="path to config.yaml (default: ./config.yaml)")
+    requeue_parser = commands.add_parser("requeue", help="return a finished job to the queue")
+    requeue_parser.add_argument("target", help="Spotify episode link or job id")
+    requeue_parser.add_argument("--dry-run", action="store_true", help="print the target without writing")
+    requeue_parser.add_argument("--config", default="config.yaml", help="path to config.yaml (default: ./config.yaml)")
     status = commands.add_parser("status", help="list queued, running and finished jobs")
     status.add_argument("--config", default="config.yaml", help="path to config.yaml (default: ./config.yaml)")
     run = commands.add_parser("run", help="process queued links, one at a time")
@@ -348,6 +352,8 @@ def main(
     config = load_config(args.config)
     if args.command == "add":
         return _add_command(args, config)
+    if args.command == "requeue":
+        return _requeue_command(args, config)
     if args.command == "status":
         return _status_command(config)
     if args.command == "run":
@@ -391,6 +397,26 @@ def _add_command(args: argparse.Namespace, config: Config) -> int:
     else:
         print(f"queued: {result.job.episode_url}")
     return 0
+
+
+def _requeue_command(args: argparse.Namespace, config: Config) -> int:
+    """Return one finished job to the queue and report what happened."""
+    if args.dry_run:
+        print(f"would requeue: {args.target}")
+        return 0
+    target = int(args.target) if args.target.isdigit() else args.target
+    result = requeue(open_store(config.paths["data_dir"]), target)
+    if result.status == "requeued":
+        print(f"requeued: {result.job.episode_url}")
+        return 0
+    if result.status == "already_queued":
+        print(f"already queued: {result.job.episode_url}")
+        return 0
+    if result.status == "running":
+        print(f"refusing to requeue a running job: {result.job.episode_url}", file=sys.stderr)
+        return 1
+    print(f"no such job: {args.target}", file=sys.stderr)
+    return 1
 
 
 def _clock(stamp: str | None) -> str:

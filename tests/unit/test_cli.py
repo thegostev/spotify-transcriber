@@ -314,6 +314,57 @@ def test_main_add_dry_run_writes_nothing(tmp_path, capsys):
     assert not (tmp_path / "data" / "queue.db").exists()
 
 
+def test_main_requeue_returns_a_finished_job_to_the_queue(tmp_path, capsys):
+    from podscribe.cli import main
+    from podscribe.queue import claim_next, enqueue, finish, list_jobs, open_store
+
+    store = open_store(str(tmp_path / "data"))
+    enqueue(store, "https://open.spotify.com/episode/abc123")
+    finish(store, claim_next(store), "failed", reason="boom")
+
+    exit_code = main(
+        ["requeue", "https://open.spotify.com/episode/abc123", "--config", str(_write_config(tmp_path))]
+    )
+
+    assert exit_code == 0
+    assert capsys.readouterr().out == "requeued: https://open.spotify.com/episode/abc123\n"
+    assert list_jobs(store)[0].state == "queued"
+
+
+def test_main_requeue_dry_run_prints_the_target_without_writing(tmp_path, capsys):
+    from podscribe.cli import main
+
+    exit_code = main(
+        [
+            "requeue",
+            "https://open.spotify.com/episode/abc123",
+            "--dry-run",
+            "--config",
+            str(_write_config(tmp_path)),
+        ]
+    )
+
+    assert exit_code == 0
+    assert capsys.readouterr().out == "would requeue: https://open.spotify.com/episode/abc123\n"
+    assert not (tmp_path / "data" / "queue.db").exists()
+
+
+def test_main_requeue_refuses_a_running_job(tmp_path, capsys):
+    from podscribe.cli import main
+    from podscribe.queue import claim_next, enqueue, open_store
+
+    store = open_store(str(tmp_path / "data"))
+    enqueue(store, "https://open.spotify.com/episode/abc123")
+    claim_next(store)
+
+    exit_code = main(
+        ["requeue", "https://open.spotify.com/episode/abc123", "--config", str(_write_config(tmp_path))]
+    )
+
+    assert exit_code == 1
+    assert capsys.readouterr().err == "refusing to requeue a running job: https://open.spotify.com/episode/abc123\n"
+
+
 def test_add_episode_fills_a_missing_transcribed_at(tmp_path):
     from podscribe.cli import add_episode
 
