@@ -19,6 +19,7 @@ DEFAULT_TRANSPORT = "rex"
 DEFAULT_COMMAND = "python -m podscribe"
 STATUS_BEGIN = "__podscribe_status_begin_"
 STATUS_END = "__podscribe_status_end_"
+STATUS_EXIT = "__podscribe_status_exit_"
 REX_MISSING_TARGET = 3
 STATUS_TIMEOUT_SECONDS = 30.0
 POLL_SECONDS = 0.2
@@ -100,6 +101,19 @@ class RemoteError(Exception):
     """The far side could not be reached, or its answer was unreadable."""
 
 
+@dataclass(frozen=True, slots=True)
+class StatusResult:
+    """What one far-side ``status`` call printed, and whether it succeeded.
+
+    Attributes:
+        text: The status lines, including any error text the far side wrote.
+        exit_code: The far-side ``status`` command's exit code.
+    """
+
+    text: str
+    exit_code: int
+
+
 run_subprocess = partial(subprocess.run, capture_output=True, text=True, check=False)
 
 
@@ -163,13 +177,42 @@ def send_add(remote: RemoteConfig, url: str, **options) -> None:
     TRANSPORT_CALLS[remote.transport](remote, remote_line(remote, "add", url), wait=False, **options)
 
 
-def read_status(remote: RemoteConfig, *, token: str | None = None, **options) -> str:
-    """Forward ``status`` and return the output between this call's markers.
+def _split_status(output: str, exit_marker: str) -> StatusResult:
+    """Split the captured status text from the exit marker line after it.
 
-    A fresh token keeps an older status, still visible in the terminal
-    scrollback, from being mistaken for this call's answer.
+    Args:
+        output: Everything the transport captured between this call's markers.
+        exit_marker: Prefix of the line that carries the far-side exit code.
+
+    Returns:
+        The status text without the marker line, and the exit code.
+
+    Raises:
+        RemoteError: The marker is missing or its code is not a number.
+    """
+    lines = output.splitlines()
+    for index in range(len(lines) - 1, -1, -1):
+        if lines[index].startswith(exit_marker):
+            try:
+                code = int(lines[index][len(exit_marker) :].strip())
+            except ValueError as exc:
+                raise RemoteError(f"status printed an unreadable exit code: {lines[index]!r}") from exc
+            return StatusResult("\n".join([*lines[:index], *lines[index + 1 :]]), code)
+    raise RemoteError("status printed no exit code; the far-side command did not finish")
+
+
+def read_status(remote: RemoteConfig, *, token: str | None = None, **options) -> StatusResult:
+    """Forward ``status`` and return its text and the far side's exit code.
+
+    ``2>&1`` folds the far side's error text into the captured output, and the
+    exit marker echoes the command's code so a laptop script can tell a real
+    status from an error message. A fresh token keeps an older status, still
+    visible in the terminal scrollback, from being mistaken for this call's
+    answer.
     """
     token = token or secrets.token_hex(8)
     begin, end = f"{STATUS_BEGIN}{token}__", f"{STATUS_END}{token}__"
-    line = f"echo {begin}; {remote_line(remote, 'status')}; echo {end}"
-    return TRANSPORT_CALLS[remote.transport](remote, line, wait=True, begin=begin, end=end, **options)
+    exit_marker = f"{STATUS_EXIT}{token}__"
+    line = f"echo {begin}; {remote_line(remote, 'status')} 2>&1; echo {exit_marker}$?; echo {end}"
+    output = TRANSPORT_CALLS[remote.transport](remote, line, wait=True, begin=begin, end=end, **options)
+    return _split_status(output, exit_marker)
