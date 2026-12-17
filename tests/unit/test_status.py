@@ -107,7 +107,6 @@ def test_format_status_lists_every_state(tmp_path):
     ]
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1413")
 def test_format_status_flags_a_done_job_whose_note_is_missing(tmp_path):
     from podscribe.cli import format_status
 

@@ -500,6 +500,7 @@ def format_status(
     so its lock reads as work rather than as waiting for the meetings daemon.
     ``now`` is passed in rather than read here, so a running job's age renders
     the same in every test; a run older than the worker's lease reads as stale.
+    A done job whose recorded note path is gone is flagged ``(note missing)``.
     """
     waiting = lock_held() if any(job.state == RUNNING for job in jobs) else False
     lines = []
@@ -512,6 +513,8 @@ def format_status(
                 line += "  analyzing" if analyzing_job == job.id else "  waiting for Superwhisper"
         elif job.state == DONE:
             line = f"done  {job.note_path or job.episode_url}"
+            if job.note_path and not Path(job.note_path).expanduser().exists():
+                line += "  (note missing)"
         else:
             line = f"{job.state}  {job.episode_url}  ({job.reason or 'no reason'})"
         lines.append(line)
