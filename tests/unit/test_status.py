@@ -87,21 +87,49 @@ def test_format_status_measures_a_run_from_the_air_clock_as_zero():
     ]
 
 
-def test_format_status_lists_every_state():
+def test_format_status_lists_every_state(tmp_path):
     from podscribe.cli import format_status
 
+    note = tmp_path / "episode.md"
+    note.write_text("", encoding="utf-8")
     jobs = [
-        Job(id=5, episode_url="done-url", state="done", note_path="/notes/episode.md"),
+        Job(id=5, episode_url="done-url", state="done", note_path=str(note)),
         Job(id=4, episode_url="failed-url", state="failed", reason="analyzer boom"),
         Job(id=3, episode_url="unmatched-url", state="unmatched", reason="unmatched episode: Another"),
         Job(id=2, episode_url="queued-url", state="queued", created_at="2026-11-20T12:01:00"),
     ]
 
     assert format_status(jobs, lock_held=lambda: False, now=datetime(2026, 11, 20, 12, 15, 0)) == [
-        "done  /notes/episode.md",
+        f"done  {note}",
         "failed  failed-url  (analyzer boom)",
         "unmatched  unmatched-url  (unmatched episode: Another)",
         "queued  queued-url  (added 12:01)",
+    ]
+
+
+def test_format_status_flags_a_done_job_whose_note_is_missing(tmp_path):
+    from podscribe.cli import format_status
+
+    missing = tmp_path / "gone.md"
+    jobs = [Job(id=1, episode_url=URL, state="done", note_path=str(missing))]
+
+    assert format_status(jobs, lock_held=lambda: False, now=datetime(2026, 11, 20, 12, 15, 0)) == [
+        f"done  {missing}  (note missing)"
+    ]
+
+
+def test_format_status_skips_the_missing_note_check_for_other_states(tmp_path):
+    from podscribe.cli import format_status
+
+    missing = tmp_path / "gone.md"
+    jobs = [
+        Job(id=1, episode_url="failed-url", state="failed", note_path=str(missing), reason="boom"),
+        Job(id=2, episode_url="done-url", state="done"),
+    ]
+
+    assert format_status(jobs, lock_held=lambda: False, now=datetime(2026, 11, 20, 12, 15, 0)) == [
+        "failed  failed-url  (boom)",
+        "done  done-url",
     ]
 
 
