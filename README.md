@@ -77,6 +77,19 @@ The transcript may carry timestamps as word-level `segments` (`{"start", "end", 
 
 The template's `speech` and `llm` sections are legacy and optional: v1 uses the analyzer instead of local speech plans and cleanup passes.
 
+## Config keys
+
+`config.yaml` holds these top-level keys; `config.example.yaml` carries their nested keys, comments and defaults.
+
+- `paths` - vault output, failure notes, data dir and log file.
+- `intake` - iTunes Search URL, feed match window and user agent.
+- `analyzer` - one backend (`superwhisper` | `command` | `module`) and its settings.
+- `speech` - optional, legacy: speech plans (`plan1`/`plan2`), superseded by the analyzer.
+- `llm` - optional, legacy: Ollama cleanup and summary passes. Secrets are Keychain references only (`keychain_service` + `keychain_account`), never key values.
+- `notifications` - `macos` on or off for failure alerts.
+- `remote` - laptop-to-mini transport (`rex` | `ssh`) and its targets; a laptop config may hold only this section.
+- `analysis` - optional name corrections (guest, host, brand, aliases) for the analysis note.
+
 ## Failure notes and notifications
 
 An episode link that produces no note leaves a failure note in `paths.failure_notes_dir`, named `_Failed - <episode title>.md`. It records the episode link, show, reason (`unmatched`, `download`, `analyzer` or `write`), time and the last 20 lines of `paths.log_file`. Unmatched episodes never get an episode note.
