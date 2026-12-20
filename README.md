@@ -83,3 +83,7 @@ An episode link that produces no note leaves a failure note in `paths.failure_no
 
 When `notifications.macos` is true, every failure also raises a macOS notification. Sending a failed episode link again retries it; a successful run removes that failure note.
 
+## Logs
+
+The worker appends one timestamped line per event to `paths.log_file`, which defaults to `~/.podscribe/podscribe.log`.
+
