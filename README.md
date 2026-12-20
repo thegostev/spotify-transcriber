@@ -14,6 +14,12 @@ cp config.example.yaml config.yaml   # edit paths, models, Keychain references
 uv run pytest
 ```
 
+## Running the tests
+
+Run `uv sync` once to install the dependencies, then `uv run pytest -q` for the suite.
+The default suite runs offline: it swaps recorded responses in for the real HTTP calls.
+Run `uv run pytest -q tests/unit/test_feed.py` to run one file.
+
 ## Queue and service
 
 `podscribe add <episode link>` writes the link to a SQLite queue at `paths.data_dir/queue.db` and returns at once. A worker processes jobs one at a time, so intake never waits for an episode and Superwhisper only handles one file at a time.
