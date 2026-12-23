@@ -5,8 +5,6 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from pathlib import Path
 
-import pytest
-
 from podscribe.analyzer import AnalyzerResult
 from podscribe.models import EpisodeRef, Segment, Transcript
 
@@ -286,7 +284,6 @@ def test_run_jobs_requeues_a_stale_running_job_before_it_polls(config_factory):
     assert lines[1] == f"start {URL}"
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1420")
 def test_run_jobs_records_the_audio_path_of_a_done_job(config_factory):
     from podscribe.queue import enqueue, list_jobs
     from podscribe.worker import run_jobs
@@ -311,7 +308,6 @@ def test_run_jobs_records_the_audio_path_of_a_done_job(config_factory):
     assert Path(job.audio_path).parent == Path(config.paths["data_dir"]) / "audio"
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1420")
 def test_run_jobs_records_the_audio_path_of_an_analyzer_failure(config_factory):
     from podscribe.queue import enqueue, list_jobs
     from podscribe.worker import run_jobs

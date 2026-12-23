@@ -5,8 +5,6 @@ from __future__ import annotations
 from datetime import datetime
 from pathlib import Path
 
-import pytest
-
 from podscribe.analyzer import AnalyzerResult
 from podscribe.config import Config
 from podscribe.models import EpisodeRef, Segment, Transcript
@@ -717,7 +715,6 @@ def test_main_run_reports_the_failure_reason_and_note_path(tmp_path, capsys):
 
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1420")
 def test_add_episode_done_outcome_carries_the_audio_path(tmp_path):
     from podscribe.cli import add_episode
 
@@ -731,7 +728,6 @@ def test_add_episode_done_outcome_carries_the_audio_path(tmp_path):
     assert outcome.audio_path is not None and outcome.audio_path.exists()
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1420")
 def test_add_episode_analyzer_failure_carries_the_audio_path(tmp_path):
     from podscribe.cli import add_episode
 
@@ -745,7 +741,6 @@ def test_add_episode_analyzer_failure_carries_the_audio_path(tmp_path):
     assert outcome.audio_path == analyzer.audio
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1420")
 def test_add_episode_write_failure_carries_the_audio_path(tmp_path):
     from podscribe.cli import add_episode
 
@@ -762,7 +757,6 @@ def test_add_episode_write_failure_carries_the_audio_path(tmp_path):
     assert outcome.audio_path == analyzer.audio
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1420")
 def test_add_episode_download_failure_has_no_audio_path(tmp_path):
     from podscribe.cli import add_episode
 
@@ -778,7 +772,6 @@ def test_add_episode_download_failure_has_no_audio_path(tmp_path):
     assert outcome.audio_path is None
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1420")
 def test_add_episode_unmatched_has_no_audio_path(tmp_path):
     from podscribe.cli import add_episode
 
