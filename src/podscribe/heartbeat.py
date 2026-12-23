@@ -65,3 +65,41 @@ def write_heartbeat(path: Path | str, heartbeat: Heartbeat) -> None:
     except OSError:
         temporary.unlink(missing_ok=True)
         raise
+
+
+def _parse_stamp(value: object) -> datetime | None:
+    """Return an ISO timestamp, None for null; reject other types and text."""
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ValueError("timestamp must be text or null")
+    return datetime.fromisoformat(value)
+
+
+def _is_int(value: object) -> bool:
+    """Return whether ``value`` is an integer, excluding booleans."""
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def read_heartbeat(path: Path | str) -> Heartbeat | None:
+    """Read a heartbeat file; missing, broken JSON or a bad schema gives None."""
+    try:
+        payload = json.loads(Path(path).read_text(encoding="utf-8"))
+        if not isinstance(payload, dict):
+            return None
+        timestamp = _parse_stamp(payload.get("timestamp"))
+        pid = payload.get("pid")
+        job = payload.get("current_job_id")
+        if timestamp is None or not _is_int(pid):
+            return None
+        if job is not None and not _is_int(job):
+            return None
+        return Heartbeat(
+            timestamp=timestamp,
+            pid=pid,
+            last_poll=_parse_stamp(payload.get("last_poll")),
+            current_job_id=job,
+            analyzer_deadline=_parse_stamp(payload.get("analyzer_deadline")),
+        )
+    except (OSError, ValueError):
+        return None

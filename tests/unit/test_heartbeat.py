@@ -77,7 +77,6 @@ def test_write_heartbeat_keeps_the_old_file_and_cleans_up_when_replace_fails(tmp
     assert [entry.name for entry in tmp_path.iterdir()] == ["worker-heartbeat.json"]
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1423")
 def test_read_heartbeat_round_trips_the_schema(tmp_path):
     from podscribe.heartbeat import heartbeat_path, read_heartbeat, write_heartbeat
 
@@ -88,14 +87,12 @@ def test_read_heartbeat_round_trips_the_schema(tmp_path):
     assert read_heartbeat(path) == heartbeat
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1423")
 def test_read_heartbeat_returns_none_when_the_file_is_missing(tmp_path):
     from podscribe.heartbeat import heartbeat_path, read_heartbeat
 
     assert read_heartbeat(heartbeat_path(tmp_path)) is None
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1423")
 @pytest.mark.parametrize(
     "content",
     [
