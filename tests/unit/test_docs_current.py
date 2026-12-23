@@ -5,8 +5,6 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-import pytest
-
 README_PATH = Path(__file__).resolve().parents[2] / "README.md"
 PRODUCT_LINE_INDEX = 2
 STALE_WORDING_PATTERNS = (
@@ -17,8 +15,6 @@ STALE_WORDING_PATTERNS = (
     re.compile(r"\bclean(?:up|ed|ing|s)?\b"),
     re.compile(r"\bsummar(?:y|ies|ise|ised|ising|ize|ized|izing)\b"),
 )
-
-pytestmark = pytest.mark.xfail(strict=True, reason="LAG-1426")
 
 
 def _readme_line(index: int) -> str:
