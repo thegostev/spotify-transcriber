@@ -5,6 +5,8 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from pathlib import Path
 
+import pytest
+
 from podscribe.analyzer import AnalyzerResult
 from podscribe.models import EpisodeRef, Segment, Transcript
 
@@ -282,3 +284,86 @@ def test_run_jobs_requeues_a_stale_running_job_before_it_polls(config_factory):
     assert job.state == "done"
     assert lines[0] == f"requeued {URL} after a stale run"
     assert lines[1] == f"start {URL}"
+
+
+@pytest.mark.xfail(strict=True, reason="LAG-1420")
+def test_run_jobs_records_the_audio_path_of_a_done_job(config_factory):
+    from podscribe.queue import enqueue, list_jobs
+    from podscribe.worker import run_jobs
+
+    config = config_factory()
+    store = store_for(config)
+    enqueue(store, URL)
+
+    run_jobs(
+        config,
+        store=store,
+        client=FakeClient(),
+        analyzer=FakeAnalyzer(),
+        log=lambda line: None,
+        once=True,
+        now=lambda: FIXED_NOW,
+    )
+
+    job = list_jobs(store)[0]
+    assert job.state == "done"
+    assert job.audio_path is not None and Path(job.audio_path).exists()
+    assert Path(job.audio_path).parent == Path(config.paths["data_dir"]) / "audio"
+
+
+@pytest.mark.xfail(strict=True, reason="LAG-1420")
+def test_run_jobs_records_the_audio_path_of_an_analyzer_failure(config_factory):
+    from podscribe.queue import enqueue, list_jobs
+    from podscribe.worker import run_jobs
+
+    class ExplodingAnalyzer(FakeAnalyzer):
+        def analyze(self, audio: Path, ref: EpisodeRef) -> AnalyzerResult:
+            raise RuntimeError("analyzer boom")
+
+    config = config_factory()
+    store = store_for(config)
+    enqueue(store, URL)
+
+    run_jobs(
+        config,
+        store=store,
+        client=FakeClient(),
+        analyzer=ExplodingAnalyzer(),
+        log=lambda line: None,
+        once=True,
+        now=lambda: FIXED_NOW,
+    )
+
+    job = list_jobs(store)[0]
+    assert job.state == "failed"
+    assert job.audio_path is not None and Path(job.audio_path).exists()
+
+
+def test_run_jobs_records_no_audio_path_for_an_unmatched_job(config_factory):
+    from podscribe.queue import enqueue, list_jobs
+    from podscribe.worker import run_jobs
+
+    class WrongTitleClient(FakeClient):
+        def get_text(self, url: str) -> str:
+            text = super().get_text(url)
+            if url == URL:
+                return text.replace('content="MCP, CLIs and agents"', 'content="Another episode"')
+            return text
+
+    config = config_factory()
+    store = store_for(config)
+    enqueue(store, URL)
+
+    run_jobs(
+        config,
+        store=store,
+        client=WrongTitleClient(),
+        analyzer=FakeAnalyzer(),
+        log=lambda line: None,
+        once=True,
+        now=lambda: FIXED_NOW,
+    )
+
+    job = list_jobs(store)[0]
+    assert job.state == "unmatched"
+    assert job.audio_path is None

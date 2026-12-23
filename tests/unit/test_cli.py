@@ -5,6 +5,8 @@ from __future__ import annotations
 from datetime import datetime
 from pathlib import Path
 
+import pytest
+
 from podscribe.analyzer import AnalyzerResult
 from podscribe.config import Config
 from podscribe.models import EpisodeRef, Segment, Transcript
@@ -413,6 +415,7 @@ class FailingAnalyzer(FakeAnalyzer):
     def analyze(self, audio: Path, ref: EpisodeRef) -> AnalyzerResult:
         from podscribe.analyzer import AnalyzerError
 
+        self.audio = audio
         raise AnalyzerError("analyzer exploded")
 
 
@@ -712,3 +715,79 @@ def test_main_run_reports_the_failure_reason_and_note_path(tmp_path, capsys):
     assert [path.name for path in notes] == ["_Failed - MCP, CLIs and agents.md"]
 
 
+
+
+@pytest.mark.xfail(strict=True, reason="LAG-1420")
+def test_add_episode_done_outcome_carries_the_audio_path(tmp_path):
+    from podscribe.cli import add_episode
+
+    analyzer = FakeAnalyzer()
+    outcome = add_episode(
+        "https://open.spotify.com/episode/abc123", make_config(tmp_path), client=FakeClient(), analyzer=analyzer
+    )
+
+    assert outcome.status == "done"
+    assert outcome.audio_path == analyzer.audio
+    assert outcome.audio_path is not None and outcome.audio_path.exists()
+
+
+@pytest.mark.xfail(strict=True, reason="LAG-1420")
+def test_add_episode_analyzer_failure_carries_the_audio_path(tmp_path):
+    from podscribe.cli import add_episode
+
+    analyzer = FailingAnalyzer()
+    outcome = add_episode(
+        "https://open.spotify.com/episode/abc123", make_config(tmp_path), client=FakeClient(), analyzer=analyzer
+    )
+
+    assert outcome.status == "failed"
+    assert outcome.reason == "analyzer"
+    assert outcome.audio_path == analyzer.audio
+
+
+@pytest.mark.xfail(strict=True, reason="LAG-1420")
+def test_add_episode_write_failure_carries_the_audio_path(tmp_path):
+    from podscribe.cli import add_episode
+
+    config = make_config(tmp_path)
+    output = Path(config.paths["output_dir"])
+    output.rmdir()
+    output.write_text("not a directory", encoding="utf-8")
+    analyzer = FakeAnalyzer()
+
+    outcome = add_episode("https://open.spotify.com/episode/abc123", config, client=FakeClient(), analyzer=analyzer)
+
+    assert outcome.status == "failed"
+    assert outcome.reason == "write"
+    assert outcome.audio_path == analyzer.audio
+
+
+@pytest.mark.xfail(strict=True, reason="LAG-1420")
+def test_add_episode_download_failure_has_no_audio_path(tmp_path):
+    from podscribe.cli import add_episode
+
+    outcome = add_episode(
+        "https://open.spotify.com/episode/abc123",
+        make_config(tmp_path),
+        client=FailingDownloadClient(),
+        analyzer=FakeAnalyzer(),
+    )
+
+    assert outcome.status == "failed"
+    assert outcome.reason == "download"
+    assert outcome.audio_path is None
+
+
+@pytest.mark.xfail(strict=True, reason="LAG-1420")
+def test_add_episode_unmatched_has_no_audio_path(tmp_path):
+    from podscribe.cli import add_episode
+
+    outcome = add_episode(
+        "https://open.spotify.com/episode/abc123",
+        make_config(tmp_path),
+        client=WrongTitleClient(),
+        analyzer=FakeAnalyzer(),
+    )
+
+    assert outcome.status == "unmatched"
+    assert outcome.audio_path is None
