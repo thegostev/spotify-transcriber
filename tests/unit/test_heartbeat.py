@@ -116,7 +116,6 @@ def test_read_heartbeat_returns_none_on_broken_json_or_schema(tmp_path, content)
     assert read_heartbeat(path) is None
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1423")
 def test_heartbeat_age_is_the_time_since_its_timestamp():
     from podscribe.heartbeat import heartbeat_age
 
@@ -125,7 +124,6 @@ def test_heartbeat_age_is_the_time_since_its_timestamp():
     assert heartbeat_age(heartbeat, now=NOW) == timedelta(seconds=45)
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1423")
 def test_is_stale_flags_a_heartbeat_older_than_the_threshold():
     from podscribe.heartbeat import is_stale
 
@@ -134,7 +132,6 @@ def test_is_stale_flags_a_heartbeat_older_than_the_threshold():
     assert is_stale(heartbeat, now=NOW) is True
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1423")
 def test_is_stale_keeps_a_fresh_heartbeat():
     from podscribe.heartbeat import is_stale
 
@@ -143,7 +140,6 @@ def test_is_stale_keeps_a_fresh_heartbeat():
     assert is_stale(heartbeat, now=NOW) is False
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1423")
 def test_is_stale_keeps_a_long_analyzer_call_with_a_future_deadline_fresh():
     from podscribe.heartbeat import is_stale
 
@@ -155,7 +151,6 @@ def test_is_stale_keeps_a_long_analyzer_call_with_a_future_deadline_fresh():
     assert is_stale(heartbeat, now=NOW) is False
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1423")
 def test_is_stale_flags_an_analyzer_call_past_its_deadline():
     from podscribe.heartbeat import is_stale
 
@@ -167,7 +162,6 @@ def test_is_stale_flags_an_analyzer_call_past_its_deadline():
     assert is_stale(heartbeat, now=NOW) is True
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1423")
 def test_is_stale_honours_an_explicit_stale_after():
     from podscribe.heartbeat import is_stale
 

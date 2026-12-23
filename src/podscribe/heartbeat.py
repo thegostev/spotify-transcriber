@@ -103,3 +103,42 @@ def read_heartbeat(path: Path | str) -> Heartbeat | None:
         )
     except (OSError, ValueError):
         return None
+
+
+def heartbeat_age(heartbeat: Heartbeat, *, now: datetime | None = None) -> timedelta:
+    """Return how long ago the heartbeat was written.
+
+    Args:
+        heartbeat: Snapshot read from the heartbeat file.
+        now: Reference time; defaults to the current time.
+
+    Returns:
+        The time since ``heartbeat.timestamp``.
+    """
+    return (now or datetime.now()) - heartbeat.timestamp
+
+
+def is_stale(
+    heartbeat: Heartbeat,
+    *,
+    now: datetime | None = None,
+    stale_after: timedelta = STALE_AFTER,
+) -> bool:
+    """Return whether the worker behind ``heartbeat`` looks hung.
+
+    A future analyzer deadline keeps a long analyzer call fresh even when the
+    heartbeat age exceeds ``stale_after``; once that deadline passes, the call
+    is stale regardless of age.
+
+    Args:
+        heartbeat: Snapshot read from the heartbeat file.
+        now: Reference time; defaults to the current time.
+        stale_after: Age beyond which a heartbeat with no analyzer call is stale.
+
+    Returns:
+        True when the worker looks hung, False while it is healthy.
+    """
+    moment = now or datetime.now()
+    if heartbeat.analyzer_deadline is not None:
+        return moment >= heartbeat.analyzer_deadline
+    return heartbeat_age(heartbeat, now=moment) > stale_after
