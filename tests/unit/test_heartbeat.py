@@ -24,14 +24,12 @@ def _heartbeat(**overrides):
     return Heartbeat(**fields)
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1423")
 def test_heartbeat_path_uses_the_worker_heartbeat_filename(tmp_path):
     from podscribe.heartbeat import heartbeat_path
 
     assert heartbeat_path(tmp_path) == tmp_path / "worker-heartbeat.json"
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1423")
 def test_write_heartbeat_writes_the_full_schema(tmp_path):
     from podscribe.heartbeat import heartbeat_path, write_heartbeat
 
@@ -49,7 +47,6 @@ def test_write_heartbeat_writes_the_full_schema(tmp_path):
     }
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1423")
 def test_write_heartbeat_writes_null_for_an_idle_worker(tmp_path):
     from podscribe.heartbeat import heartbeat_path, write_heartbeat
 
@@ -62,7 +59,6 @@ def test_write_heartbeat_writes_null_for_an_idle_worker(tmp_path):
     assert payload["analyzer_deadline"] is None
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1423")
 def test_write_heartbeat_keeps_the_old_file_and_cleans_up_when_replace_fails(tmp_path, monkeypatch):
     from podscribe import heartbeat as module
 
