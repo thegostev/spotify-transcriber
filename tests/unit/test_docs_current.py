@@ -1,11 +1,15 @@
-"""Tests that the README describes the current single-analyzer design."""
+"""Tests that the README and PRD describe the current single-analyzer design."""
 
 from __future__ import annotations
 
 import re
 from pathlib import Path
 
-README_PATH = Path(__file__).resolve().parents[2] / "README.md"
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+README_PATH = REPO_ROOT / "README.md"
+PRD_PATH = REPO_ROOT / "docs" / "prd.md"
 PRODUCT_LINE_INDEX = 2
 STALE_WORDING_PATTERNS = (
     re.compile(r"\bplan\s*1\b"),
@@ -27,6 +31,26 @@ def _product_line() -> str:
     return _readme_line(PRODUCT_LINE_INDEX)
 
 
+def _section(text: str, heading: str) -> str:
+    """Return the body under a level-two Markdown heading, up to the next heading."""
+    match = re.search(rf"^## {re.escape(heading)}[ \t]*\n(.*?)(?=^## |\Z)", text, re.MULTILINE | re.DOTALL)
+    assert match, f"missing section: {heading}"
+    return match.group(1)
+
+
+def _prd_section(heading: str) -> str:
+    """Return one section of the PRD document."""
+    return _section(PRD_PATH.read_text(encoding="utf-8"), heading)
+
+
+def _prd_user_story(number: int) -> str:
+    """Return the lower-cased text of one numbered user story."""
+    stories = _prd_section("User stories")
+    match = re.search(rf"^{number}\.\s+(.*?)(?=^\d+\.\s|\Z)", stories, re.MULTILINE | re.DOTALL)
+    assert match, f"missing user story {number}"
+    return match.group(1).lower()
+
+
 def test_readme_product_line_names_the_single_config_selected_analyzer() -> None:
     product_line = _product_line().lower()
 
@@ -34,8 +58,73 @@ def test_readme_product_line_names_the_single_config_selected_analyzer() -> None
     assert "config.yaml" in product_line
 
 
-def test_readme_has_no_legacy_plan_ollama_cleanup_or_summary_wording() -> None:
-    readme = README_PATH.read_text(encoding="utf-8").lower()
+@pytest.mark.parametrize(
+    "path",
+    [
+        README_PATH,
+        pytest.param(PRD_PATH, marks=pytest.mark.xfail(strict=True, reason="LAG-1427")),
+    ],
+    ids=["readme", "prd"],
+)
+def test_docs_have_no_legacy_plan_ollama_cleanup_or_summary_wording(path: Path) -> None:
+    text = path.read_text(encoding="utf-8").lower()
 
-    found = [pattern.pattern for pattern in STALE_WORDING_PATTERNS if pattern.search(readme)]
-    assert not found, f"README still contains stale wording: {found}"
+    found = [pattern.pattern for pattern in STALE_WORDING_PATTERNS if pattern.search(text)]
+    assert not found, f"{path.name} still contains stale wording: {found}"
+
+
+@pytest.mark.xfail(strict=True, reason="LAG-1427")
+def test_prd_solution_states_one_config_selected_analyzer_and_the_note_pair() -> None:
+    solution = _prd_section("Solution").lower()
+
+    assert "one config-selected analyzer" in solution
+    assert "config.yaml" in solution
+    for backend in ("superwhisper", "command", "module"):
+        assert backend in solution
+    assert "episode note" in solution
+    assert "analysis note" in solution
+
+
+@pytest.mark.xfail(strict=True, reason="LAG-1427")
+def test_prd_audience_centres_on_the_configurable_analyzer() -> None:
+    audience = _prd_section("Audience").lower()
+
+    assert "config.yaml" in audience
+    assert "analyzer" in audience
+    assert "command" in audience and "module" in audience
+
+
+@pytest.mark.xfail(strict=True, reason="LAG-1427")
+def test_prd_user_story_3_has_a_transcript_and_analysis_note_without_cleaned_wording() -> None:
+    story = _prd_user_story(3)
+
+    assert "episode note" in story
+    assert "transcript" in story
+    assert "analysis note" in story
+    assert "cleaned" not in story
+
+
+@pytest.mark.xfail(strict=True, reason="LAG-1427")
+def test_prd_user_story_8_picks_one_analyzer_without_a_plan_fallback() -> None:
+    story = _prd_user_story(8)
+
+    assert "analyzer" in story
+    assert "config.yaml" in story
+    assert "plan" not in story
+    assert "mlx" not in story
+    assert "fallback" not in story
+
+
+@pytest.mark.xfail(strict=True, reason="LAG-1427")
+def test_prd_out_of_scope_matches_what_main_does_not_do() -> None:
+    scope = _prd_section("Out of scope").lower()
+
+    for item in (
+        "speaker labels",
+        "following a show",
+        "back catalogue",
+        "spotify-exclusive",
+        "automatic fallback",
+        "failure note",
+    ):
+        assert item in scope
