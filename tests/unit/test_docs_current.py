@@ -33,7 +33,7 @@ def _product_line() -> str:
 
 def _section(text: str, heading: str) -> str:
     """Return the body under a level-two Markdown heading, up to the next heading."""
-    match = re.search(rf"^## {re.escape(heading)}[ \t]*\n(.*?)(?=^## |\Z)", text, re.MULTILINE | re.DOTALL)
+    match = re.search(rf"^## {re.escape(heading)}[^\n]*\n(.*?)(?=^## |\Z)", text, re.MULTILINE | re.DOTALL)
     assert match, f"missing section: {heading}"
     return match.group(1)
 
@@ -58,14 +58,7 @@ def test_readme_product_line_names_the_single_config_selected_analyzer() -> None
     assert "config.yaml" in product_line
 
 
-@pytest.mark.parametrize(
-    "path",
-    [
-        README_PATH,
-        pytest.param(PRD_PATH, marks=pytest.mark.xfail(strict=True, reason="LAG-1427")),
-    ],
-    ids=["readme", "prd"],
-)
+@pytest.mark.parametrize("path", [README_PATH, PRD_PATH], ids=["readme", "prd"])
 def test_docs_have_no_legacy_plan_ollama_cleanup_or_summary_wording(path: Path) -> None:
     text = path.read_text(encoding="utf-8").lower()
 
@@ -73,7 +66,6 @@ def test_docs_have_no_legacy_plan_ollama_cleanup_or_summary_wording(path: Path) 
     assert not found, f"{path.name} still contains stale wording: {found}"
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1427")
 def test_prd_solution_states_one_config_selected_analyzer_and_the_note_pair() -> None:
     solution = _prd_section("Solution").lower()
 
@@ -85,7 +77,6 @@ def test_prd_solution_states_one_config_selected_analyzer_and_the_note_pair() ->
     assert "analysis note" in solution
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1427")
 def test_prd_audience_centres_on_the_configurable_analyzer() -> None:
     audience = _prd_section("Audience").lower()
 
@@ -94,7 +85,6 @@ def test_prd_audience_centres_on_the_configurable_analyzer() -> None:
     assert "command" in audience and "module" in audience
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1427")
 def test_prd_user_story_3_has_a_transcript_and_analysis_note_without_cleaned_wording() -> None:
     story = _prd_user_story(3)
 
@@ -104,7 +94,6 @@ def test_prd_user_story_3_has_a_transcript_and_analysis_note_without_cleaned_wor
     assert "cleaned" not in story
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1427")
 def test_prd_user_story_8_picks_one_analyzer_without_a_plan_fallback() -> None:
     story = _prd_user_story(8)
 
@@ -115,7 +104,6 @@ def test_prd_user_story_8_picks_one_analyzer_without_a_plan_fallback() -> None:
     assert "fallback" not in story
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1427")
 def test_prd_out_of_scope_matches_what_main_does_not_do() -> None:
     scope = _prd_section("Out of scope").lower()
 
