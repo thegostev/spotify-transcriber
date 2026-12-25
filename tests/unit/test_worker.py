@@ -5,8 +5,6 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from pathlib import Path
 
-import pytest
-
 from podscribe.analyzer import AnalyzerResult
 from podscribe.models import EpisodeRef, Segment, Transcript
 
@@ -378,7 +376,6 @@ def _old_audio_job(config, store, name: str, *, age: timedelta) -> Path:
     return audio
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1421")
 def test_run_jobs_prunes_old_audio_before_claiming_jobs(config_factory):
     from podscribe.queue import enqueue
     from podscribe.worker import run_jobs
@@ -405,7 +402,6 @@ def test_run_jobs_prunes_old_audio_before_claiming_jobs(config_factory):
     assert lines.index(deleted[0]) < lines.index(f"start {URL}")
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1421")
 def test_run_jobs_prunes_old_audio_after_each_processed_job(config_factory):
     from podscribe.queue import enqueue
     from podscribe.worker import run_jobs
@@ -442,7 +438,6 @@ def test_run_jobs_prunes_old_audio_after_each_processed_job(config_factory):
     )
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1421")
 def test_run_jobs_uses_the_configured_audio_keep_days(config_factory):
     from dataclasses import replace
 
