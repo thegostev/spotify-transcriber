@@ -1,6 +1,6 @@
 # podscribe
 
-Send a Spotify podcast episode link; get a transcribed, cleaned and summarised Markdown note in your Obsidian vault.
+Send a Spotify podcast episode link; one config-selected analyzer in `config.yaml` turns the episode audio into a transcript and optional analysis, written as a Markdown note in your Obsidian vault.
 
 Audio comes from the show's public RSS feed, never from Spotify. Spotify-exclusive episodes are reported as unmatched.
 
@@ -81,7 +81,7 @@ analyzer:
 
 The transcript may carry timestamps as word-level `segments` (`{"start", "end", "text"}`); they are grouped into lines of about 20-40 seconds. Without timestamps the whole text becomes one untimed segment and is rendered as plain paragraphs, without a fabricated `00:00:00` prefix.
 
-The template's `speech` and `llm` sections are legacy and optional: v1 uses the analyzer instead of local speech plans and cleanup passes.
+The template's `speech` and `llm` sections are legacy and optional: podscribe uses the configured `analyzer` backend for the transcript and optional analysis.
 
 ## Failure notes and notifications
 
