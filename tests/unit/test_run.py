@@ -5,8 +5,6 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from pathlib import Path
 
-import pytest
-
 from podscribe.analyzer import AnalyzerResult
 from podscribe.models import EpisodeRef, Segment, Transcript
 
@@ -152,7 +150,6 @@ def _old_audio_job(config, tmp_path: Path, *, days_old: int = 8) -> Path:
     return audio
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1422")
 def test_main_prune_deletes_old_audio_and_prints_the_path(config_factory, tmp_path, capsys, monkeypatch):
     import podscribe.cli as cli
 
@@ -168,7 +165,6 @@ def test_main_prune_deletes_old_audio_and_prints_the_path(config_factory, tmp_pa
     assert "deleted audio" in out and str(audio) in out
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1422")
 def test_main_prune_dry_run_prints_would_delete_without_deleting(config_factory, tmp_path, capsys, monkeypatch):
     import podscribe.cli as cli
 
@@ -184,7 +180,6 @@ def test_main_prune_dry_run_prints_would_delete_without_deleting(config_factory,
     assert "would delete audio" in out and str(audio) in out
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1422")
 def test_main_prune_keeps_audio_inside_the_keep_window(config_factory, tmp_path, capsys, monkeypatch):
     import podscribe.cli as cli
 
@@ -199,7 +194,6 @@ def test_main_prune_keeps_audio_inside_the_keep_window(config_factory, tmp_path,
     assert capsys.readouterr().out == ""
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1422")
 def test_main_prune_without_a_queue_database_prints_nothing(config_factory, tmp_path, capsys, monkeypatch):
     import podscribe.cli as cli
 
