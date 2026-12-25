@@ -61,6 +61,8 @@ class AddOutcome:
         failure_note: Written or would-be failure note, None when none was made.
         detail: The underlying error message for download, analyzer and write
             failures; None for the other outcomes.
+        audio_path: Downloaded audio file the run left on disk; None when the
+            run stopped before a download completed.
     """
 
     status: str
@@ -71,6 +73,7 @@ class AddOutcome:
     reason: str | None = None
     failure_note: Path | None = None
     detail: str | None = None
+    audio_path: Path | None = None
 
 
 def _write_atomic(path: Path, text: str) -> None:
@@ -104,6 +107,7 @@ def _record_failure(
     dry_run: bool,
     notifier: Notifier,
     detail: str | None = None,
+    audio_path: Path | None = None,
 ) -> AddOutcome:
     """Write the failure note, or report its path during a dry run.
 
@@ -120,6 +124,7 @@ def _record_failure(
         dry_run: Report the would-be path without writing anything.
         notifier: Called once when ``notifications.macos`` is true.
         detail: The underlying error message, when there is one.
+        audio_path: Downloaded audio file left on disk, when a download completed.
 
     Returns:
         The failure outcome.
@@ -128,7 +133,8 @@ def _record_failure(
     note: Path | None = failure_note_path(ref, directory=directory)
     if dry_run:
         return AddOutcome(
-            status, ref, feed_url=feed_url, reason=reason, failure_note=note, detail=detail
+            status, ref, feed_url=feed_url, reason=reason, failure_note=note, detail=detail,
+            audio_path=audio_path,
         )
     try:
         note = write_failure_note(
@@ -140,7 +146,8 @@ def _record_failure(
     if config.notifications.get("macos"):
         notifier(f"podscribe failed: {reason}", f"{ref.show} - {ref.episode_title}")
     return AddOutcome(
-        status, ref, feed_url=feed_url, reason=reason, failure_note=note, detail=detail
+        status, ref, feed_url=feed_url, reason=reason, failure_note=note, detail=detail,
+        audio_path=audio_path,
     )
 
 
@@ -243,6 +250,7 @@ def add_episode(
             dry_run=dry_run,
             notifier=notify,
             detail=str(exc),
+            audio_path=audio,
         )
     finally:
         if marker is not None:
@@ -293,6 +301,7 @@ def add_episode(
             dry_run=dry_run,
             notifier=notify,
             detail=str(exc),
+            audio_path=audio,
         )
     clear_failure_note(ref, directory=Path(config.paths["failure_notes_dir"]))
     return AddOutcome(
@@ -301,6 +310,7 @@ def add_episode(
         feed_url=feed_url,
         episode_note=episode_path,
         analysis_note=analysis_path if analysis_text is not None else None,
+        audio_path=audio,
     )
 
 

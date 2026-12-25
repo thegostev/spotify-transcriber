@@ -49,11 +49,11 @@ def process_job(
         return finish(store, job, FAILED, reason=str(exc), now=now)
     if outcome.status in ("done", "already_done"):
         log(f"done {job.episode_url} -> {outcome.episode_note}")
-        return finish(store, job, DONE, note_path=outcome.episode_note, now=now)
+        return finish(store, job, DONE, note_path=outcome.episode_note, audio_path=outcome.audio_path, now=now)
     if outcome.status == "unmatched":
         reason = f"unmatched episode: {outcome.ref.episode_title}"
         log(f"unmatched {job.episode_url}: {outcome.ref.episode_title}")
-        return finish(store, job, UNMATCHED, reason=reason, now=now)
+        return finish(store, job, UNMATCHED, reason=reason, audio_path=outcome.audio_path, now=now)
     if outcome.status == "no_feed":
         reason = f"no public feed for show: {outcome.ref.show}"
     elif outcome.status == "failed":
@@ -61,7 +61,7 @@ def process_job(
     else:
         reason = f"add ended as {outcome.status}"
     log(f"failed {job.episode_url}: {reason}")
-    return finish(store, job, FAILED, reason=reason, now=now)
+    return finish(store, job, FAILED, reason=reason, audio_path=outcome.audio_path, now=now)
 
 
 def run_jobs(
