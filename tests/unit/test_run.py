@@ -1,9 +1,11 @@
-"""Tests for the run and install-service commands."""
+"""Tests for the run, install-service and prune commands."""
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
+
+import pytest
 
 from podscribe.analyzer import AnalyzerResult
 from podscribe.models import EpisodeRef, Segment, Transcript
@@ -130,3 +132,82 @@ def test_main_install_service_writes_the_plist_and_prints_the_load_command(
     assert target.exists()
     assert f"wrote: {target}" in out
     assert "launchctl bootstrap gui/" in out and str(target) in out
+
+
+def _prune_config(config_factory, *, keep_days: int = 7):
+    config = config_factory()
+    config.paths["audio_keep_days"] = keep_days
+    return config
+
+
+def _old_audio_job(config, tmp_path: Path, *, days_old: int = 8) -> Path:
+    from podscribe.queue import claim_next, enqueue, finish, open_store
+
+    audio = tmp_path / "data" / "audio" / "old.mp3"
+    audio.parent.mkdir(parents=True, exist_ok=True)
+    audio.write_bytes(b"audio")
+    store = open_store(config.paths["data_dir"])
+    enqueue(store, URL)
+    finish(store, claim_next(store), "done", audio_path=audio, now=datetime.now() - timedelta(days=days_old))
+    return audio
+
+
+@pytest.mark.xfail(strict=True, reason="LAG-1422")
+def test_main_prune_deletes_old_audio_and_prints_the_path(config_factory, tmp_path, capsys, monkeypatch):
+    import podscribe.cli as cli
+
+    config = _prune_config(config_factory)
+    audio = _old_audio_job(config, tmp_path)
+    monkeypatch.setattr(cli, "load_config", lambda path: config)
+
+    exit_code = cli.main(["prune"])
+
+    out = capsys.readouterr().out
+    assert exit_code == 0
+    assert not audio.exists()
+    assert "deleted audio" in out and str(audio) in out
+
+
+@pytest.mark.xfail(strict=True, reason="LAG-1422")
+def test_main_prune_dry_run_prints_would_delete_without_deleting(config_factory, tmp_path, capsys, monkeypatch):
+    import podscribe.cli as cli
+
+    config = _prune_config(config_factory)
+    audio = _old_audio_job(config, tmp_path)
+    monkeypatch.setattr(cli, "load_config", lambda path: config)
+
+    exit_code = cli.main(["prune", "--dry-run"])
+
+    out = capsys.readouterr().out
+    assert exit_code == 0
+    assert audio.exists()
+    assert "would delete audio" in out and str(audio) in out
+
+
+@pytest.mark.xfail(strict=True, reason="LAG-1422")
+def test_main_prune_keeps_audio_inside_the_keep_window(config_factory, tmp_path, capsys, monkeypatch):
+    import podscribe.cli as cli
+
+    config = _prune_config(config_factory)
+    audio = _old_audio_job(config, tmp_path, days_old=1)
+    monkeypatch.setattr(cli, "load_config", lambda path: config)
+
+    exit_code = cli.main(["prune"])
+
+    assert exit_code == 0
+    assert audio.exists()
+    assert capsys.readouterr().out == ""
+
+
+@pytest.mark.xfail(strict=True, reason="LAG-1422")
+def test_main_prune_without_a_queue_database_prints_nothing(config_factory, tmp_path, capsys, monkeypatch):
+    import podscribe.cli as cli
+
+    config = _prune_config(config_factory)
+    monkeypatch.setattr(cli, "load_config", lambda path: config)
+
+    exit_code = cli.main(["prune", "--dry-run"])
+
+    assert exit_code == 0
+    assert capsys.readouterr().out == ""
+    assert not (tmp_path / "data" / "queue.db").exists()
