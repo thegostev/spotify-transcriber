@@ -363,3 +363,101 @@ def test_run_jobs_records_no_audio_path_for_an_unmatched_job(config_factory):
     job = list_jobs(store)[0]
     assert job.state == "unmatched"
     assert job.audio_path is None
+
+
+def _old_audio_job(config, store, name: str, *, age: timedelta) -> Path:
+    from podscribe.queue import claim_next, enqueue, finish
+
+    audio = Path(config.paths["data_dir"]) / "audio" / name
+    audio.parent.mkdir(parents=True, exist_ok=True)
+    audio.write_bytes(b"old audio")
+    enqueue(store, f"{URL}-{name}")
+    finish(store, claim_next(store), "done", audio_path=audio, now=FIXED_NOW - age)
+    return audio
+
+
+def test_run_jobs_prunes_old_audio_before_claiming_jobs(config_factory):
+    from podscribe.queue import enqueue
+    from podscribe.worker import run_jobs
+
+    config = config_factory()
+    store = store_for(config)
+    old_audio = _old_audio_job(config, store, "old.mp3", age=timedelta(days=8))
+    enqueue(store, URL)
+    lines: list[str] = []
+
+    run_jobs(
+        config,
+        store=store,
+        client=FakeClient(),
+        analyzer=FakeAnalyzer(),
+        log=lines.append,
+        once=True,
+        now=lambda: FIXED_NOW,
+    )
+
+    assert not old_audio.exists()
+    deleted = [line for line in lines if "deleted audio" in line and str(old_audio) in line]
+    assert len(deleted) == 1
+    assert lines.index(deleted[0]) < lines.index(f"start {URL}")
+
+
+def test_run_jobs_prunes_old_audio_after_each_processed_job(config_factory):
+    from podscribe.queue import enqueue
+    from podscribe.worker import run_jobs
+
+    config = config_factory()
+    store = store_for(config)
+    clock = [FIXED_NOW]
+
+    class AdvancingAnalyzer(FakeAnalyzer):
+        def analyze(self, audio, ref):
+            clock[0] = FIXED_NOW + timedelta(days=2)
+            return super().analyze(audio, ref)
+
+    recent_audio = _old_audio_job(config, store, "recent.mp3", age=timedelta(days=6))
+    enqueue(store, URL)
+    lines: list[str] = []
+
+    run_jobs(
+        config,
+        store=store,
+        client=FakeClient(),
+        analyzer=AdvancingAnalyzer(),
+        log=lines.append,
+        once=True,
+        now=lambda: clock[0],
+    )
+
+    assert not recent_audio.exists()
+    deleted = [line for line in lines if "deleted audio" in line and str(recent_audio) in line]
+    assert len(deleted) == 1
+    assert lines[-1] == deleted[0]
+    assert lines.index(deleted[0]) > next(
+        index for index, line in enumerate(lines) if line.startswith(f"done {URL} -> ")
+    )
+
+
+def test_run_jobs_uses_the_configured_audio_keep_days(config_factory):
+    from dataclasses import replace
+
+    from podscribe.queue import enqueue
+    from podscribe.worker import run_jobs
+
+    base = config_factory()
+    config = replace(base, paths={**base.paths, "audio_keep_days": 2})
+    store = store_for(config)
+    old_audio = _old_audio_job(config, store, "three-days.mp3", age=timedelta(days=3))
+    enqueue(store, URL)
+
+    run_jobs(
+        config,
+        store=store,
+        client=FakeClient(),
+        analyzer=FakeAnalyzer(),
+        log=lambda line: None,
+        once=True,
+        now=lambda: FIXED_NOW,
+    )
+
+    assert not old_audio.exists()
