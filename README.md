@@ -31,6 +31,8 @@ uv run podscribe run --once      # drain the queued jobs and exit
 uv run podscribe status          # queued / running / done / unmatched / failed
 uv run podscribe requeue <link or job id>    # return a finished job to the queue
 uv run podscribe requeue <link or job id> --dry-run   # print "would requeue: <target>"
+uv run podscribe prune           # delete cached audio for finished jobs past paths.audio_keep_days
+uv run podscribe prune --dry-run # print "would delete audio <path>" without deleting
 uv run podscribe install-service --dry-run   # print the plist and target path
 uv run podscribe install-service             # write ~/Library/LaunchAgents/com.podscribe.worker.plist
 ```
@@ -38,6 +40,8 @@ uv run podscribe install-service             # write ~/Library/LaunchAgents/com.
 Adding the same link again is harmless: `add` prints `already done: <note path>`, `already queued` or `already running`.
 
 `requeue` sends a done, failed or unmatched job back to the queue, matched by episode link in any share form or by job id, so the worker processes it again. A running job is refused with exit 1 on stderr (`refusing to requeue a running job: <url>`), because changing its state would let two workers race for one episode. A queued job is already where it needs to be and is left alone (`already queued: <url>`, exit 0). An unknown target prints `no such job: <target>` on stderr and exits 1. `--dry-run` only prints `would requeue: <target>` and writes nothing.
+
+`prune` deletes cached audio files for done, failed and unmatched jobs whose finish time is older than `paths.audio_keep_days` (default 7). Audio referenced by a queued, running or still-kept job is never deleted. Each removed file is printed as a timestamped `deleted audio <path>` line; `--dry-run` prints `would delete audio <path>` instead and removes nothing. With no queue database yet, `prune` prints nothing and creates no file.
 
 The worker logs every job start, end and failure to `paths.log_file` (default `~/.podscribe/podscribe.log`). The LaunchAgent starts the worker at login and restarts it after a crash; load it once with the `launchctl bootstrap` command that `install-service` prints. While a job runs and the meetings daemon holds `~/.superwhisper.lock`, `status` appends `waiting for Superwhisper`. On a `done` row whose recorded note file is gone, `status` appends `(note missing)` after the note path; such a job can be sent back to the queue with `requeue`. podscribe never loads or unloads the service itself.
 

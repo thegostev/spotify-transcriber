@@ -11,7 +11,8 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from podscribe.analyzer import Analyzer, build_analyzer
-from podscribe.config import Config, ConfigError, load_config
+from podscribe.cache import prune_audio
+from podscribe.config import AUDIO_KEEP_DAYS_DEFAULT, Config, ConfigError, load_config
 from podscribe.download import download_audio
 from podscribe.episode_page import parse_episode_page
 from podscribe.failure import (
@@ -331,6 +332,9 @@ def build_parser() -> argparse.ArgumentParser:
     run = commands.add_parser("run", help="process queued links, one at a time")
     run.add_argument("--once", action="store_true", help="drain the queued jobs and exit")
     run.add_argument("--config", default="config.yaml", help="path to config.yaml (default: ./config.yaml)")
+    prune = commands.add_parser("prune", help="delete cached audio for finished jobs past the keep window")
+    prune.add_argument("--dry-run", action="store_true", help="print the paths without deleting them")
+    prune.add_argument("--config", default="config.yaml", help="path to config.yaml (default: ./config.yaml)")
     install = commands.add_parser("install-service", help="write the worker LaunchAgent plist")
     install.add_argument("--dry-run", action="store_true", help="print the plist without writing")
     install.add_argument("--config", default="config.yaml", help="path to config.yaml (default: ./config.yaml)")
@@ -378,6 +382,8 @@ def main(
         return _status_command(config)
     if args.command == "run":
         return _run_command(args, config, client=client, analyzer=analyzer)
+    if args.command == "prune":
+        return _prune_command(args, config)
     if args.command == "install-service":
         return _install_service_command(args, config)
     return 1
@@ -563,6 +569,22 @@ def _run_command(
         log=lambda line: append_log(log_file, line),
         once=args.once,
     )
+    return 0
+
+
+def _prune_command(args: argparse.Namespace, config: Config) -> int:
+    """Delete cached audio for finished jobs past ``paths.audio_keep_days``.
+
+    Each deleted path, or would-delete path under ``--dry-run``, is printed on
+    its own line as reported by ``prune_audio``. A missing queue database has
+    nothing to prune and leaves no file behind.
+    """
+    data_dir = config.paths["data_dir"]
+    store = open_store(data_dir)
+    if not Path(store.path).exists():
+        return 0
+    keep_days = config.paths.get("audio_keep_days", AUDIO_KEEP_DAYS_DEFAULT)
+    prune_audio(store, data_dir, keep_days, dry_run=args.dry_run, log=print)
     return 0
 
 

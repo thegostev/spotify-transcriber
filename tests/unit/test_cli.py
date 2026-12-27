@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from podscribe.analyzer import AnalyzerResult
@@ -784,3 +784,21 @@ def test_add_episode_unmatched_has_no_audio_path(tmp_path):
 
     assert outcome.status == "unmatched"
     assert outcome.audio_path is None
+
+
+def test_main_prune_uses_audio_keep_days_from_config(tmp_path, capsys):
+    from podscribe.cli import main
+    from podscribe.queue import claim_next, enqueue, finish, open_store
+
+    audio = tmp_path / "data" / "audio" / "old.mp3"
+    audio.parent.mkdir(parents=True, exist_ok=True)
+    audio.write_bytes(b"audio")
+    store = open_store(str(tmp_path / "data"))
+    enqueue(store, "https://open.spotify.com/episode/abc123")
+    finish(store, claim_next(store), "done", audio_path=audio, now=datetime.now() - timedelta(days=8))
+
+    exit_code = main(["prune", "--config", str(_write_config(tmp_path))])
+
+    assert exit_code == 0
+    assert not audio.exists()
+    assert "deleted audio" in capsys.readouterr().out
