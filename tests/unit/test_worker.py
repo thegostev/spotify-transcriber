@@ -6,8 +6,6 @@ import os
 from datetime import datetime, timedelta
 from pathlib import Path
 
-import pytest
-
 from podscribe.analyzer import AnalyzerResult
 from podscribe.models import EpisodeRef, Segment, Transcript
 
@@ -466,7 +464,6 @@ def test_run_jobs_uses_the_configured_audio_keep_days(config_factory):
     assert not old_audio.exists()
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1424")
 def test_run_jobs_writes_a_heartbeat_on_each_poll(config_factory):
     from podscribe.heartbeat import heartbeat_path, read_heartbeat
     from podscribe.worker import run_jobs
@@ -491,7 +488,6 @@ def test_run_jobs_writes_a_heartbeat_on_each_poll(config_factory):
     assert beat.analyzer_deadline is None
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1424")
 def test_run_jobs_marks_the_claimed_job_on_the_heartbeat(config_factory):
     from podscribe.heartbeat import heartbeat_path, read_heartbeat
     from podscribe.queue import enqueue, list_jobs
@@ -527,7 +523,6 @@ def test_run_jobs_marks_the_claimed_job_on_the_heartbeat(config_factory):
     assert seen[0].last_poll == FIXED_NOW
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1424")
 def test_analyzer_wrapper_records_the_job_and_deadline_when_analyze_starts(config_factory):
     from dataclasses import replace
 
@@ -580,7 +575,6 @@ def test_analyzer_wrapper_records_the_job_and_deadline_when_analyze_starts(confi
     assert after.analyzer_deadline is None
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1424")
 def test_run_jobs_writes_an_idle_heartbeat_after_each_job(config_factory, monkeypatch):
     import podscribe.worker as worker
     from podscribe.heartbeat import heartbeat_path, read_heartbeat
@@ -623,7 +617,6 @@ def test_run_jobs_writes_an_idle_heartbeat_after_each_job(config_factory, monkey
     assert beat.timestamp == FIXED_NOW + timedelta(minutes=5)
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1424")
 def test_a_held_superwhisper_lock_refreshes_the_heartbeat_until_analyze_starts(config_factory, monkeypatch):
     from dataclasses import replace
 
