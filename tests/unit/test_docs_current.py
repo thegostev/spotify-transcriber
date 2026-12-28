@@ -123,7 +123,6 @@ def _prd_implementation_decisions() -> str:
     return _prd_section("Implementation decisions").lower()
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1428")
 def test_prd_implementation_decisions_name_the_three_analyzer_backends() -> None:
     decisions = _prd_implementation_decisions()
 
@@ -133,7 +132,6 @@ def test_prd_implementation_decisions_name_the_three_analyzer_backends() -> None
         assert f"`{backend}`" in decisions
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1428")
 def test_prd_implementation_decisions_make_superwhisper_podcast_mode_the_default() -> None:
     decisions = _prd_implementation_decisions()
 
@@ -142,7 +140,6 @@ def test_prd_implementation_decisions_make_superwhisper_podcast_mode_the_default
     assert "mode_key" in decisions
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1428")
 def test_prd_implementation_decisions_describe_rawresult_and_llmresult_passthrough() -> None:
     decisions = _prd_implementation_decisions()
 
@@ -152,7 +149,6 @@ def test_prd_implementation_decisions_describe_rawresult_and_llmresult_passthrou
     assert "one pass" in decisions
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1428")
 def test_prd_implementation_decisions_make_the_analysis_note_optional() -> None:
     decisions = _prd_implementation_decisions()
 
