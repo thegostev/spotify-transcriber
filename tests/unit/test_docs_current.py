@@ -116,3 +116,69 @@ def test_prd_out_of_scope_matches_what_main_does_not_do() -> None:
         "failure note",
     ):
         assert item in scope
+
+
+def _prd_implementation_decisions() -> str:
+    """Return the lower-cased Implementation decisions section of the PRD."""
+    return _prd_section("Implementation decisions").lower()
+
+
+@pytest.mark.xfail(strict=True, reason="LAG-1428")
+def test_prd_implementation_decisions_name_the_three_analyzer_backends() -> None:
+    decisions = _prd_implementation_decisions()
+
+    assert "config.yaml" in decisions
+    assert "analyzer.backend" in decisions
+    for backend in ("superwhisper", "command", "module"):
+        assert f"`{backend}`" in decisions
+
+
+@pytest.mark.xfail(strict=True, reason="LAG-1428")
+def test_prd_implementation_decisions_make_superwhisper_podcast_mode_the_default() -> None:
+    decisions = _prd_implementation_decisions()
+
+    assert "default" in decisions
+    assert "podcast mode" in decisions
+    assert "mode_key" in decisions
+
+
+@pytest.mark.xfail(strict=True, reason="LAG-1428")
+def test_prd_implementation_decisions_describe_rawresult_and_llmresult_passthrough() -> None:
+    decisions = _prd_implementation_decisions()
+
+    assert "rawresult" in decisions
+    assert "llmresult" in decisions
+    assert "passthrough" in decisions
+    assert "one pass" in decisions
+
+
+@pytest.mark.xfail(strict=True, reason="LAG-1428")
+def test_prd_implementation_decisions_make_the_analysis_note_optional() -> None:
+    decisions = _prd_implementation_decisions()
+
+    assert "optional analysis note" in decisions
+    assert "only when" in decisions
+    assert "no analysis note" in decisions
+
+
+def test_prd_implementation_decisions_cover_segments_and_timestamps() -> None:
+    decisions = _prd_implementation_decisions()
+
+    for item in ("segments", "word-level", "20-40", "[hh:mm:ss]", "00:00:00", "timestamps"):
+        assert item in decisions
+
+
+def test_prd_implementation_decisions_list_the_failure_reasons() -> None:
+    decisions = _prd_implementation_decisions()
+
+    for reason in ("`unmatched`", "`download`", "`analyzer`", "`write`"):
+        assert reason in decisions
+    assert "failure note" in decisions
+
+
+def test_prd_implementation_decisions_replace_the_speech_to_text_and_text_pass_bullets() -> None:
+    decisions = _prd_implementation_decisions()
+
+    assert "speech-to-text" not in decisions
+    assert "text pass" not in decisions
+    assert "text-pass" not in decisions
