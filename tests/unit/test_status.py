@@ -267,7 +267,6 @@ def _frozen_datetime(moment):
     return Frozen
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1425")
 def test_format_heartbeat_renders_age_pid_and_job():
     from podscribe.cli import format_heartbeat
 
@@ -278,7 +277,6 @@ def test_format_heartbeat_renders_age_pid_and_job():
     )
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1425")
 def test_format_heartbeat_says_idle_when_no_job_is_running():
     from podscribe.cli import format_heartbeat
 
@@ -289,7 +287,6 @@ def test_format_heartbeat_says_idle_when_no_job_is_running():
     )
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1425")
 def test_format_heartbeat_marks_a_stale_worker():
     from podscribe.cli import format_heartbeat
 
@@ -300,7 +297,6 @@ def test_format_heartbeat_marks_a_stale_worker():
     )
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1425")
 @pytest.mark.parametrize(
     ("age_seconds", "stale_after_seconds", "stale"),
     [
@@ -320,7 +316,6 @@ def test_format_heartbeat_honours_the_stale_threshold(age_seconds, stale_after_s
     assert line.startswith("worker  STALE:") is stale
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1425")
 def test_format_heartbeat_keeps_a_long_analyzer_call_fresh():
     from podscribe.cli import format_heartbeat
 
@@ -334,7 +329,6 @@ def test_format_heartbeat_keeps_a_long_analyzer_call_fresh():
     )
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1425")
 def test_format_heartbeat_measures_a_future_timestamp_as_zero():
     from podscribe.cli import format_heartbeat
 
@@ -345,30 +339,27 @@ def test_format_heartbeat_measures_a_future_timestamp_as_zero():
     )
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1425")
 def test_format_heartbeat_returns_none_without_a_heartbeat():
     from podscribe.cli import format_heartbeat
 
     assert format_heartbeat(None, now=HEARTBEAT_NOW, stale_after=timedelta(seconds=180)) is None
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1425")
 def test_main_status_prints_the_worker_line(config_factory, capsys, monkeypatch):
     import podscribe.cli as cli
     from podscribe.heartbeat import heartbeat_path, write_heartbeat
 
     config = config_factory()
-    write_heartbeat(heartbeat_path(config.paths["data_dir"]), _heartbeat(timestamp=datetime(2026, 11, 20, 12, 10, 0)))
+    write_heartbeat(heartbeat_path(config.paths["data_dir"]), _heartbeat(timestamp=datetime(2026, 11, 20, 12, 14, 0)))
 
     monkeypatch.setattr(cli, "load_config", lambda path: config)
     monkeypatch.setattr(cli, "superwhisper_lock_held", lambda: False)
     monkeypatch.setattr(cli, "datetime", FrozenDatetime)
 
     assert cli.main(["status"]) == 0
-    assert capsys.readouterr().out == "worker  pid 4321, job 7, 5m ago\n"
+    assert capsys.readouterr().out == "worker  pid 4321, job 7, 1m ago\n"
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1425")
 def test_main_status_notifies_once_when_the_heartbeat_is_stale(config_factory, capsys, monkeypatch):
     import podscribe.cli as cli
 
@@ -389,7 +380,6 @@ def test_main_status_notifies_once_when_the_heartbeat_is_stale(config_factory, c
     assert "stale" in calls[0][1].lower()
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1425")
 def test_main_status_does_not_notify_for_a_fresh_worker(config_factory, capsys, monkeypatch):
     import podscribe.cli as cli
 
@@ -409,7 +399,6 @@ def test_main_status_does_not_notify_for_a_fresh_worker(config_factory, capsys, 
     assert calls == []
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1425")
 def test_main_status_does_not_notify_when_macos_notifications_are_off(config_factory, capsys, monkeypatch):
     import podscribe.cli as cli
 
@@ -429,7 +418,6 @@ def test_main_status_does_not_notify_when_macos_notifications_are_off(config_fac
     assert calls == []
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1425")
 def test_main_status_uses_the_configured_heartbeat_stale_seconds(config_factory, capsys, monkeypatch):
     import podscribe.cli as cli
 
@@ -445,7 +433,6 @@ def test_main_status_uses_the_configured_heartbeat_stale_seconds(config_factory,
     assert capsys.readouterr().out == "worker  STALE: pid 4321, job 7, 2m ago\n"
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1425")
 def test_config_example_documents_heartbeat_stale_seconds():
     example = yaml.safe_load((REPO_ROOT / "config.example.yaml").read_text(encoding="utf-8"))
 

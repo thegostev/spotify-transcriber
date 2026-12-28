@@ -70,6 +70,7 @@ llm:                                       # OPTIONAL / legacy - v1 does not run
 
 notifications:
   macos: true
+  heartbeat_stale_seconds: 180             # status marks the worker STALE past this heartbeat age
 
 remote:                                    # used on the laptop by the shim
   transport: rex                           # rex | ssh
