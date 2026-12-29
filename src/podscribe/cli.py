@@ -24,6 +24,7 @@ from podscribe.failure import (
     write_failure_note,
 )
 from podscribe.feed import match_feed_item
+from podscribe.heartbeat import Heartbeat, heartbeat_age, heartbeat_path, is_stale, read_heartbeat
 from podscribe.http import HttpClient, HttpClientLike
 from podscribe.itunes import find_feed
 from podscribe.models import EpisodeNote, EpisodeRef
@@ -46,6 +47,7 @@ from podscribe.remote import RemoteError, load_remote_config, read_status, remot
 SUPERWHISPER_LOCK = Path("~/.superwhisper.lock")
 STATUS_TIME_FORMAT = "%H:%M"
 TEMP_SUFFIX = ".tmp"
+DEFAULT_HEARTBEAT_STALE_SECONDS = 180
 
 
 @dataclass(frozen=True, slots=True)
@@ -481,6 +483,26 @@ def _run_detail(stamp: str | None, now: datetime) -> str:
     return f"stale, {detail}" if elapsed > STALE_RUN else detail
 
 
+def format_heartbeat(beat: Heartbeat | None, *, now: datetime, stale_after: timedelta) -> str | None:
+    """Render the worker heartbeat line, or None when there is no heartbeat.
+
+    The line carries the heartbeat age, the worker pid and its current job
+    (``idle`` when it has none). ``now`` is passed in rather than read here,
+    so the age renders the same in every test; a timestamp later than ``now``
+    counts as no age at all, so a skewed clock cannot print ``-1m ago``. A
+    heartbeat past ``stale_after`` (unless a long analyzer call has a future
+    deadline) reads as ``STALE``.
+    """
+    if beat is None:
+        return None
+    age = max(heartbeat_age(beat, now=now), timedelta())
+    job = f"job {beat.current_job_id}" if beat.current_job_id is not None else "idle"
+    detail = f"pid {beat.pid}, {job}, {_duration(age)} ago"
+    if is_stale(beat, now=now, stale_after=stale_after):
+        return f"worker  STALE: {detail}"
+    return f"worker  {detail}"
+
+
 def superwhisper_lock_held(path: Path | str = SUPERWHISPER_LOCK) -> bool:
     """Return True when another process holds the shared Superwhisper lock.
 
@@ -538,14 +560,27 @@ def format_status(
 
 
 def _status_command(config: Config) -> int:
-    """Print the queue, newest first, flagging a running job and its lock."""
+    """Print the queue, newest first, then the worker heartbeat.
+
+    A stale heartbeat raises one macOS notification when
+    ``notifications.macos`` is true.
+    """
     data_dir = config.paths["data_dir"]
     jobs = list_jobs(open_store(data_dir))
     owner = owner_job(owner_path(data_dir))
+    now = datetime.now()
     for line in format_status(
-        jobs, lock_held=superwhisper_lock_held, now=datetime.now(), analyzing_job=owner
+        jobs, lock_held=superwhisper_lock_held, now=now, analyzing_job=owner
     ):
         print(line)
+    seconds = float(config.notifications.get("heartbeat_stale_seconds", DEFAULT_HEARTBEAT_STALE_SECONDS))
+    stale_after = timedelta(seconds=seconds)
+    beat = read_heartbeat(heartbeat_path(data_dir))
+    if beat is not None:
+        line = format_heartbeat(beat, now=now, stale_after=stale_after)
+        print(line)
+        if is_stale(beat, now=now, stale_after=stale_after) and config.notifications.get("macos"):
+            notify_macos("podscribe worker", "The worker heartbeat is stale; queued jobs may not run.")
     return 0
 
 

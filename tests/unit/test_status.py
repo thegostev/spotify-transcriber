@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
+import dataclasses
 import fcntl
-from datetime import datetime
+from datetime import datetime, timedelta
+from pathlib import Path
 
 import pytest
+import yaml
 
 from podscribe.queue import Job
 
 URL = "https://open.spotify.com/episode/abc123"
+REPO_ROOT = Path(__file__).resolve().parents[2]
+HEARTBEAT_NOW = datetime(2026, 12, 24, 12, 0, 0)
 
 
 class FrozenDatetime(datetime):
@@ -237,3 +242,200 @@ def test_main_status_still_waits_when_the_owner_file_is_stale(config_factory, ca
 
     assert cli.main(["status"]) == 0
     assert capsys.readouterr().out == f"running  {URL}  (10m, started 12:05)  waiting for Superwhisper\n"
+
+
+def _heartbeat(**overrides):
+    from podscribe.heartbeat import Heartbeat
+
+    fields = {
+        "timestamp": HEARTBEAT_NOW,
+        "pid": 4321,
+        "last_poll": HEARTBEAT_NOW,
+        "current_job_id": 7,
+        "analyzer_deadline": None,
+    }
+    fields.update(overrides)
+    return Heartbeat(**fields)
+
+
+def _frozen_datetime(moment):
+    class Frozen(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return moment
+
+    return Frozen
+
+
+def test_format_heartbeat_renders_age_pid_and_job():
+    from podscribe.cli import format_heartbeat
+
+    beat = _heartbeat(timestamp=HEARTBEAT_NOW - timedelta(minutes=1))
+
+    assert format_heartbeat(beat, now=HEARTBEAT_NOW, stale_after=timedelta(seconds=180)) == (
+        "worker  pid 4321, job 7, 1m ago"
+    )
+
+
+def test_format_heartbeat_says_idle_when_no_job_is_running():
+    from podscribe.cli import format_heartbeat
+
+    beat = _heartbeat(timestamp=HEARTBEAT_NOW - timedelta(minutes=1), current_job_id=None)
+
+    assert format_heartbeat(beat, now=HEARTBEAT_NOW, stale_after=timedelta(seconds=180)) == (
+        "worker  pid 4321, idle, 1m ago"
+    )
+
+
+def test_format_heartbeat_marks_a_stale_worker():
+    from podscribe.cli import format_heartbeat
+
+    beat = _heartbeat(timestamp=HEARTBEAT_NOW - timedelta(minutes=10))
+
+    assert format_heartbeat(beat, now=HEARTBEAT_NOW, stale_after=timedelta(seconds=180)) == (
+        "worker  STALE: pid 4321, job 7, 10m ago"
+    )
+
+
+@pytest.mark.parametrize(
+    ("age_seconds", "stale_after_seconds", "stale"),
+    [
+        (60, 60, False),
+        (61, 60, True),
+        (90, 180, False),
+        (181, 180, True),
+    ],
+)
+def test_format_heartbeat_honours_the_stale_threshold(age_seconds, stale_after_seconds, stale):
+    from podscribe.cli import format_heartbeat
+
+    beat = _heartbeat(timestamp=HEARTBEAT_NOW - timedelta(seconds=age_seconds))
+
+    line = format_heartbeat(beat, now=HEARTBEAT_NOW, stale_after=timedelta(seconds=stale_after_seconds))
+
+    assert line.startswith("worker  STALE:") is stale
+
+
+def test_format_heartbeat_keeps_a_long_analyzer_call_fresh():
+    from podscribe.cli import format_heartbeat
+
+    beat = _heartbeat(
+        timestamp=HEARTBEAT_NOW - timedelta(hours=1),
+        analyzer_deadline=HEARTBEAT_NOW + timedelta(hours=1),
+    )
+
+    assert format_heartbeat(beat, now=HEARTBEAT_NOW, stale_after=timedelta(seconds=180)) == (
+        "worker  pid 4321, job 7, 1h ago"
+    )
+
+
+def test_format_heartbeat_measures_a_future_timestamp_as_zero():
+    from podscribe.cli import format_heartbeat
+
+    beat = _heartbeat(timestamp=HEARTBEAT_NOW + timedelta(minutes=5))
+
+    assert format_heartbeat(beat, now=HEARTBEAT_NOW, stale_after=timedelta(seconds=180)) == (
+        "worker  pid 4321, job 7, 0m ago"
+    )
+
+
+def test_format_heartbeat_returns_none_without_a_heartbeat():
+    from podscribe.cli import format_heartbeat
+
+    assert format_heartbeat(None, now=HEARTBEAT_NOW, stale_after=timedelta(seconds=180)) is None
+
+
+def test_main_status_prints_the_worker_line(config_factory, capsys, monkeypatch):
+    import podscribe.cli as cli
+    from podscribe.heartbeat import heartbeat_path, write_heartbeat
+
+    config = config_factory()
+    write_heartbeat(heartbeat_path(config.paths["data_dir"]), _heartbeat(timestamp=datetime(2026, 11, 20, 12, 14, 0)))
+
+    monkeypatch.setattr(cli, "load_config", lambda path: config)
+    monkeypatch.setattr(cli, "superwhisper_lock_held", lambda: False)
+    monkeypatch.setattr(cli, "datetime", FrozenDatetime)
+
+    assert cli.main(["status"]) == 0
+    assert capsys.readouterr().out == "worker  pid 4321, job 7, 1m ago\n"
+
+
+def test_main_status_notifies_once_when_the_heartbeat_is_stale(config_factory, capsys, monkeypatch):
+    import podscribe.cli as cli
+
+    config = dataclasses.replace(config_factory(), notifications={"macos": True})
+    beat = _heartbeat(timestamp=datetime(2026, 11, 20, 12, 10, 0))
+    calls: list[tuple[str, str]] = []
+
+    monkeypatch.setattr(cli, "load_config", lambda path: config)
+    monkeypatch.setattr(cli, "superwhisper_lock_held", lambda: False)
+    monkeypatch.setattr(cli, "read_heartbeat", lambda path: beat)
+    monkeypatch.setattr(cli, "datetime", FrozenDatetime)
+    monkeypatch.setattr(cli, "notify_macos", lambda title, message: calls.append((title, message)))
+
+    assert cli.main(["status"]) == 0
+
+    assert capsys.readouterr().out == "worker  STALE: pid 4321, job 7, 5m ago\n"
+    assert len(calls) == 1
+    assert "stale" in calls[0][1].lower()
+
+
+def test_main_status_does_not_notify_for_a_fresh_worker(config_factory, capsys, monkeypatch):
+    import podscribe.cli as cli
+
+    config = dataclasses.replace(config_factory(), notifications={"macos": True})
+    beat = _heartbeat(timestamp=datetime(2026, 11, 20, 12, 14, 30))
+    calls: list[tuple[str, str]] = []
+
+    monkeypatch.setattr(cli, "load_config", lambda path: config)
+    monkeypatch.setattr(cli, "superwhisper_lock_held", lambda: False)
+    monkeypatch.setattr(cli, "read_heartbeat", lambda path: beat)
+    monkeypatch.setattr(cli, "datetime", FrozenDatetime)
+    monkeypatch.setattr(cli, "notify_macos", lambda title, message: calls.append((title, message)))
+
+    assert cli.main(["status"]) == 0
+
+    assert capsys.readouterr().out == "worker  pid 4321, job 7, 0m ago\n"
+    assert calls == []
+
+
+def test_main_status_does_not_notify_when_macos_notifications_are_off(config_factory, capsys, monkeypatch):
+    import podscribe.cli as cli
+
+    config = config_factory()
+    beat = _heartbeat(timestamp=datetime(2026, 11, 20, 12, 10, 0))
+    calls: list[tuple[str, str]] = []
+
+    monkeypatch.setattr(cli, "load_config", lambda path: config)
+    monkeypatch.setattr(cli, "superwhisper_lock_held", lambda: False)
+    monkeypatch.setattr(cli, "read_heartbeat", lambda path: beat)
+    monkeypatch.setattr(cli, "datetime", FrozenDatetime)
+    monkeypatch.setattr(cli, "notify_macos", lambda title, message: calls.append((title, message)))
+
+    assert cli.main(["status"]) == 0
+
+    assert capsys.readouterr().out == "worker  STALE: pid 4321, job 7, 5m ago\n"
+    assert calls == []
+
+
+def test_main_status_uses_the_configured_heartbeat_stale_seconds(config_factory, capsys, monkeypatch):
+    import podscribe.cli as cli
+
+    config = dataclasses.replace(config_factory(), notifications={"macos": False, "heartbeat_stale_seconds": 60})
+    beat = _heartbeat(timestamp=datetime(2026, 11, 20, 12, 13, 0))
+
+    monkeypatch.setattr(cli, "load_config", lambda path: config)
+    monkeypatch.setattr(cli, "superwhisper_lock_held", lambda: False)
+    monkeypatch.setattr(cli, "read_heartbeat", lambda path: beat)
+    monkeypatch.setattr(cli, "datetime", FrozenDatetime)
+
+    assert cli.main(["status"]) == 0
+    assert capsys.readouterr().out == "worker  STALE: pid 4321, job 7, 2m ago\n"
+
+
+def test_config_example_documents_heartbeat_stale_seconds():
+    example = yaml.safe_load((REPO_ROOT / "config.example.yaml").read_text(encoding="utf-8"))
+
+    value = example["notifications"]["heartbeat_stale_seconds"]
+    assert not isinstance(value, bool)
+    assert isinstance(value, (int, float)) and value > 0
