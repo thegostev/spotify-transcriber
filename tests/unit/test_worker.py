@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -461,3 +462,221 @@ def test_run_jobs_uses_the_configured_audio_keep_days(config_factory):
     )
 
     assert not old_audio.exists()
+
+
+def test_run_jobs_writes_a_heartbeat_on_each_poll(config_factory):
+    from podscribe.heartbeat import heartbeat_path, read_heartbeat
+    from podscribe.worker import run_jobs
+
+    config = config_factory()
+    run_jobs(
+        config,
+        store=store_for(config),
+        client=FakeClient(),
+        analyzer=FakeAnalyzer(),
+        log=lambda line: None,
+        once=True,
+        now=lambda: FIXED_NOW,
+    )
+
+    beat = read_heartbeat(heartbeat_path(config.paths["data_dir"]))
+    assert beat is not None
+    assert beat.timestamp == FIXED_NOW
+    assert beat.last_poll == FIXED_NOW
+    assert beat.pid == os.getpid()
+    assert beat.current_job_id is None
+    assert beat.analyzer_deadline is None
+
+
+def test_run_jobs_marks_the_claimed_job_on_the_heartbeat(config_factory):
+    from podscribe.heartbeat import heartbeat_path, read_heartbeat
+    from podscribe.queue import enqueue, list_jobs
+    from podscribe.worker import run_jobs
+
+    config = config_factory()
+    store = store_for(config)
+    enqueue(store, URL)
+    path = heartbeat_path(config.paths["data_dir"])
+    seen: list = []
+
+    class ReadingClient(FakeClient):
+        def get_text(self, url: str) -> str:
+            if url == URL:
+                seen.append(read_heartbeat(path))
+            return super().get_text(url)
+
+    run_jobs(
+        config,
+        store=store,
+        client=ReadingClient(),
+        analyzer=FakeAnalyzer(),
+        log=lambda line: None,
+        once=True,
+        now=lambda: FIXED_NOW,
+    )
+
+    job = list_jobs(store)[0]
+    assert seen
+    assert seen[0] is not None
+    assert seen[0].current_job_id == job.id
+    assert seen[0].analyzer_deadline is None
+    assert seen[0].last_poll == FIXED_NOW
+
+
+def test_analyzer_wrapper_records_the_job_and_deadline_when_analyze_starts(config_factory):
+    from dataclasses import replace
+
+    from podscribe.heartbeat import heartbeat_path, is_stale, read_heartbeat
+    from podscribe.queue import enqueue, list_jobs
+    from podscribe.worker import run_jobs
+
+    base = config_factory()
+    config = replace(
+        base,
+        analyzer={"backend": "command", "command": {"argv": ["fake", "{audio}"], "timeout_seconds": 7200}},
+    )
+    store = store_for(config)
+    enqueue(store, URL)
+    path = heartbeat_path(config.paths["data_dir"])
+    clock = [FIXED_NOW]
+    seen: list = []
+
+    class SlowDownloadClient(FakeClient):
+        def download(self, url: str, destination: Path) -> Path:
+            clock[0] = FIXED_NOW + timedelta(minutes=10)
+            return super().download(url, destination)
+
+    class ReadingAnalyzer(FakeAnalyzer):
+        def analyze(self, audio: Path, ref: EpisodeRef) -> AnalyzerResult:
+            seen.append(read_heartbeat(path))
+            return super().analyze(audio, ref)
+
+    run_jobs(
+        config,
+        store=store,
+        client=SlowDownloadClient(),
+        analyzer=ReadingAnalyzer(),
+        log=lambda line: None,
+        once=True,
+        now=lambda: clock[0],
+    )
+
+    job = list_jobs(store)[0]
+    started = FIXED_NOW + timedelta(minutes=10)
+    beat = seen[0]
+    assert beat is not None
+    assert beat.current_job_id == job.id
+    assert beat.timestamp == started
+    assert beat.analyzer_deadline == started + timedelta(seconds=7200)
+    assert is_stale(beat, now=started + timedelta(minutes=30)) is False
+    after = read_heartbeat(path)
+    assert after is not None
+    assert after.current_job_id is None
+    assert after.analyzer_deadline is None
+
+
+def test_run_jobs_writes_an_idle_heartbeat_after_each_job(config_factory, monkeypatch):
+    import podscribe.worker as worker
+    from podscribe.heartbeat import heartbeat_path, read_heartbeat
+    from podscribe.queue import enqueue
+
+    config = config_factory()
+    store = store_for(config)
+    enqueue(store, URL)
+    path = heartbeat_path(config.paths["data_dir"])
+    clock = [FIXED_NOW]
+    pruned: list = []
+
+    class AdvancingAnalyzer(FakeAnalyzer):
+        def analyze(self, audio: Path, ref: EpisodeRef) -> AnalyzerResult:
+            clock[0] = FIXED_NOW + timedelta(minutes=5)
+            return super().analyze(audio, ref)
+
+    real_prune = worker._prune_audio
+
+    def reading_prune(config, *, store, log, now):
+        pruned.append(read_heartbeat(path))
+        return real_prune(config, store=store, log=log, now=now)
+
+    monkeypatch.setattr(worker, "_prune_audio", reading_prune)
+
+    worker.run_jobs(
+        config,
+        store=store,
+        client=FakeClient(),
+        analyzer=AdvancingAnalyzer(),
+        log=lambda line: None,
+        once=True,
+        now=lambda: clock[0],
+    )
+
+    beat = pruned[-1]
+    assert beat is not None
+    assert beat.current_job_id is None
+    assert beat.analyzer_deadline is None
+    assert beat.timestamp == FIXED_NOW + timedelta(minutes=5)
+
+
+def test_a_held_superwhisper_lock_refreshes_the_heartbeat_until_analyze_starts(config_factory, monkeypatch):
+    from dataclasses import replace
+
+    import podscribe.worker as worker
+    from podscribe.heartbeat import heartbeat_path, is_stale, read_heartbeat
+    from podscribe.queue import enqueue, list_jobs
+
+    base = config_factory()
+    config = replace(
+        base,
+        analyzer={
+            "backend": "superwhisper",
+            "superwhisper": {"wf_path": str(base.source.parent), "mode_key": "podcast", "timeout_seconds": 600},
+        },
+    )
+    store = store_for(config)
+    enqueue(store, URL)
+    path = heartbeat_path(config.paths["data_dir"])
+    clock = [FIXED_NOW]
+    lock_calls = [0]
+    waits: list = []
+    analyzed: list = []
+
+    def locked() -> bool:
+        lock_calls[0] += 1
+        return lock_calls[0] <= 2
+
+    def fake_sleep(seconds: float) -> None:
+        waits.append((seconds, read_heartbeat(path)))
+        clock[0] += timedelta(seconds=10)
+
+    class ReadingAnalyzer(FakeAnalyzer):
+        def analyze(self, audio: Path, ref: EpisodeRef) -> AnalyzerResult:
+            analyzed.append(read_heartbeat(path))
+            return super().analyze(audio, ref)
+
+    monkeypatch.setattr(worker, "superwhisper_lock_held", locked, raising=False)
+    monkeypatch.setattr(worker.time, "sleep", fake_sleep)
+
+    worker.run_jobs(
+        config,
+        store=store,
+        client=FakeClient(),
+        analyzer=ReadingAnalyzer(),
+        log=lambda line: None,
+        once=True,
+        now=lambda: clock[0],
+    )
+
+    job = list_jobs(store)[0]
+    assert len(waits) == 2
+    for seconds, beat in waits:
+        assert seconds > 0
+        assert beat is not None
+        assert beat.current_job_id == job.id
+        assert beat.analyzer_deadline is None
+        assert is_stale(beat, now=beat.timestamp + timedelta(seconds=seconds)) is False
+    started = FIXED_NOW + timedelta(seconds=20)
+    seen = analyzed[0]
+    assert seen is not None
+    assert seen.current_job_id == job.id
+    assert seen.timestamp == started
+    assert seen.analyzer_deadline == started + timedelta(seconds=600)
