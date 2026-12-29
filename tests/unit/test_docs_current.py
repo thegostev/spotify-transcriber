@@ -212,7 +212,6 @@ def test_prd_testing_decisions_describe_the_slow_marker() -> None:
     assert "skipped by default" in decisions
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1429")
 def test_prd_testing_decisions_use_fakes_instead_of_speech_engine_fixtures() -> None:
     decisions = _prd_testing_decisions()
 
@@ -229,7 +228,6 @@ def test_prd_further_notes_drop_the_lfm3_audio_quality_question() -> None:
     assert "good enough" not in notes
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1429")
 def test_prd_further_notes_carry_the_long_file_limit_like_the_podcast_mode_doc() -> None:
     notes = _prd_further_notes()
     doc = _podcast_mode_doc()
@@ -242,7 +240,6 @@ def test_prd_further_notes_carry_the_long_file_limit_like_the_podcast_mode_doc()
     assert "docs/superwhisper-podcast-mode.md" in notes
 
 
-@pytest.mark.xfail(strict=True, reason="LAG-1429")
 @pytest.mark.parametrize("which", ["prd", "mode_doc"])
 def test_prd_and_podcast_mode_doc_agree_on_what_the_mode_emits(which: str) -> None:
     text = _prd_implementation_decisions() if which == "prd" else _podcast_mode_doc()
