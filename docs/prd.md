@@ -30,7 +30,7 @@ Alex, the single user on the Mac mini, and anyone who clones the public repo. Al
 
 * **Audio source** (ADR 0001): metadata from the public Spotify episode page (meta tags, no key) -> iTunes Search API -> feed -> match by title + date -> download the enclosure. Fallback if the page breaks: Spotify Web API (second Keychain secret). Audio never comes from Spotify.
 * **Analyzer backends** (ADR 0003): one config-selected backend at `analyzer.backend` in `config.yaml` runs for every episode and produces the transcript and optional analysis; there is no other transcription or text-processing stage.
-  * `superwhisper` - Superwhisper Podcast mode is the default on the Mac mini. podscribe calls SuperwhisperObsidianWF at `analyzer.superwhisper.wf_path` with the Podcast mode `mode_key` (default `podcast`) and reads both results of one pass as passthrough: `rawResult` is the transcript and `llmResult` is the analysis Markdown, neither rewritten by podscribe.
+  * `superwhisper` - Superwhisper Podcast mode is the default on the Mac mini. podscribe calls SuperwhisperObsidianWF at `analyzer.superwhisper.wf_path` with the Podcast mode `mode_key` (default `podcast`) and reads both results of one pass as passthrough: `rawResult` is the transcript and `llmResult` is the analysis Markdown, neither rewritten by podscribe. The mode emits no `CATEGORY:` or `FILENAME:` header lines; its analysis starts with a `---` metadata block (`title`, `podcast`, `guest`, `host`, `topics`) followed by the prompt sections.
   * `command` - any executable; podscribe replaces `{audio}` in its argv, runs it without a shell, and reads stdout as one JSON object with a required `transcript` plus optional `analysis` and `segments`.
   * `module` - `package.module:Class`; podscribe instantiates it and calls `analyze(audio, ref)`, which returns an `AnalyzerResult` or a `(transcript, analysis_or_None)` pair.
 * **Segments and timestamps**: `segments` is an optional list of `{start, text}` entries; word-level entries (with `end`) are grouped into lines of about 20-40 seconds. Segment lines are rendered as `[hh:mm:ss] <text>`. When the analyzer reports no segment times, the transcript is plain paragraphs with no fabricated `00:00:00` prefix.
@@ -50,7 +50,7 @@ Alex, the single user on the Mac mini, and anyone who clones the public repo. Al
 
 * Tests describe behaviour before it is built; they are the validator, not a confirmation of existing code.
 * Test through public seams: CLI commands, `resolve_feed_match()`, `Analyzer.analyze(audio, ref)`, `note_names()`, `render_episode_note()` and `render_analysis_note()`. External services (Spotify page, iTunes, feeds) are faked at the HTTP boundary with recorded fixtures; unit tests never touch the network.
-* Analyzer backends are tested without Superwhisper: `command` runs a script that prints the JSON contract, `module` loads a fake class, and the Superwhisper adapter is tested with recorded `meta.json` shapes. Tests that load a real speech model or real audio are marked `slow` and skipped by default.
+* Analyzer backends are tested without a real speech engine: `command` runs a script that prints the JSON contract, `module` loads a fake class, and the Superwhisper adapter runs against a fake `superwhisper_client` module instead of recorded engine output. Tests that load a real speech model or real audio are marked `slow` and skipped by default.
 * Layout follows the source: `tests/unit`, `tests/integration`, `tests/contract`, fixtures in `tests/fixtures/`. Prior art: `RecordingAnalyser/tests/`.
 
 ## Out of scope (v1)
@@ -65,6 +65,6 @@ Alex, the single user on the Mac mini, and anyone who clones the public repo. Al
 
 ## Further notes
 
-* Long files: Superwhisper's ElevenLabs Scribe model returned an empty transcript for file imports above 15 minutes on the Mac mini; the Podcast mode uses Deepgram Nova 3, which transcribed a 66-minute episode and produced its analysis in one pass (LAG-1046). See `docs/superwhisper-podcast-mode.md`.
+* Long files: Superwhisper's ElevenLabs Scribe model returned an empty transcript for file imports longer than 15 minutes on the Mac mini; the Podcast mode uses Deepgram Nova 3, which transcribed a 60-minute file (70,296 chars) and its analysis in one pass. See `docs/superwhisper-podcast-mode.md`.
 * Superwhisper's `meta.json` is not a public API and can change with app versions.
 * Mac mini paths (user `harald`, confirmed 2026-11-20): root `/Users/harald/Documents/Obsidian/Utvikling/1 - Code/SpotifyTranscriber`, repo `.../spotify-transcriber`, output `/Users/harald/Documents/Obsidian/Personlig/raw/8 - Læring/1 - Podkaster`. Set in `config.yaml` (gitignored).

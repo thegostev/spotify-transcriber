@@ -10,6 +10,7 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[2]
 README_PATH = REPO_ROOT / "README.md"
 PRD_PATH = REPO_ROOT / "docs" / "prd.md"
+PODCAST_MODE_PATH = REPO_ROOT / "docs" / "superwhisper-podcast-mode.md"
 PRODUCT_LINE_INDEX = 2
 STALE_WORDING_PATTERNS = (
     re.compile(r"\bplan\s*1\b"),
@@ -178,3 +179,80 @@ def test_prd_implementation_decisions_replace_the_speech_to_text_and_text_pass_b
     assert "speech-to-text" not in decisions
     assert "text pass" not in decisions
     assert "text-pass" not in decisions
+
+
+def _prd_testing_decisions() -> str:
+    """Return the lower-cased Testing decisions section of the PRD."""
+    return _prd_section("Testing decisions").lower()
+
+
+def _prd_further_notes() -> str:
+    """Return the lower-cased Further notes section of the PRD."""
+    return _prd_section("Further notes").lower()
+
+
+def _podcast_mode_doc() -> str:
+    """Return the lower-cased Superwhisper Podcast mode document."""
+    return PODCAST_MODE_PATH.read_text(encoding="utf-8").lower()
+
+
+def test_prd_testing_decisions_describe_the_test_layout_and_recorded_fixtures() -> None:
+    decisions = _prd_testing_decisions()
+
+    for folder in ("tests/unit", "tests/integration", "tests/contract"):
+        assert folder in decisions
+    assert "tests/fixtures" in decisions
+    assert "recorded fixtures" in decisions
+
+
+def test_prd_testing_decisions_describe_the_slow_marker() -> None:
+    decisions = _prd_testing_decisions()
+
+    assert "`slow`" in decisions
+    assert "skipped by default" in decisions
+
+
+def test_prd_testing_decisions_use_fakes_instead_of_speech_engine_fixtures() -> None:
+    decisions = _prd_testing_decisions()
+
+    assert "meta.json" not in decisions
+    assert "fake `superwhisper_client`" in decisions
+    assert "`command`" in decisions
+    assert "`module`" in decisions
+
+
+def test_prd_further_notes_drop_the_lfm3_audio_quality_question() -> None:
+    notes = _prd_further_notes()
+
+    assert "lfm3" not in notes
+    assert "good enough" not in notes
+
+
+def test_prd_further_notes_carry_the_long_file_limit_like_the_podcast_mode_doc() -> None:
+    notes = _prd_further_notes()
+    doc = _podcast_mode_doc()
+
+    for text in (notes, doc):
+        assert "15 minutes" in text
+        assert "nova 3" in text
+        assert "60-minute" in text
+        assert "70,296" in text
+    assert "docs/superwhisper-podcast-mode.md" in notes
+
+
+@pytest.mark.parametrize("which", ["prd", "mode_doc"])
+def test_prd_and_podcast_mode_doc_agree_on_what_the_mode_emits(which: str) -> None:
+    text = _prd_implementation_decisions() if which == "prd" else _podcast_mode_doc()
+
+    assert "rawresult" in text
+    assert "llmresult" in text
+    assert "one pass" in text
+    assert "passthrough" in text
+    assert "neither rewritten by podscribe" in text
+    for key in ("title", "podcast", "guest", "host", "topics"):
+        assert key in text
+    assert "metadata block" in text
+    assert "promoted into" in text
+    assert "`category:`" in text
+    assert "`filename:`" in text
+    assert "header lines" in text

@@ -1,9 +1,9 @@
 # Superwhisper Podcast mode
 
 podscribe's default analyzer hands audio to Superwhisper and reads both
-results of one pass: the transcript (`rawResult`) and the analysis from a
-Custom Mode (`llmResult`). To reproduce it, create a Custom Mode in
-Superwhisper with these settings:
+results of one pass as passthrough: the transcript (`rawResult`) and the
+analysis from a Custom Mode (`llmResult`), neither rewritten by podscribe.
+To reproduce it, create a Custom Mode in Superwhisper with these settings:
 
 | Setting | Value |
 | --- | --- |
@@ -132,7 +132,14 @@ Superwhisper's ElevenLabs Scribe model returned an empty transcript for file imp
 
 ## What this mode produces
 
+Both results come through as passthrough: `rawResult` is the transcript and
+`llmResult` is the analysis Markdown, neither rewritten by podscribe. The
+transcript is plain text; podscribe takes timestamps from the word-level
+`segments` in `meta.json` and groups them into lines of about 20-40 seconds.
+
 The analysis Markdown starts with its own `---` metadata block (`title`,
 `podcast`, `guest`, `host`, `topics`) followed by the sections in the prompt.
-It emits no `CATEGORY:` or `FILENAME:` header lines; podscribe's header
-stripper exists for other analyzers and leaves this mode's text unchanged.
+That block is promoted into the analysis note frontmatter and the rest of the
+body is unchanged. The mode emits no `CATEGORY:` or `FILENAME:`
+header lines; podscribe's header stripper exists for other analyzers and
+leaves this mode's text unchanged.
